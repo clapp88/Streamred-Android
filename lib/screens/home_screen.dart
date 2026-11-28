@@ -19,6 +19,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   List streams = [];
   List shorts = [];
+  List categories = [];
   bool loading = true;
 
   @override
@@ -29,13 +30,15 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> load() async {
     final api = context.read<ApiService>();
-    final s = await api.getStreams(limit: 30);
+    final s = await api.getStreams(limit: 40);
     final sh = await api.getShorts(limit: 50);
+    final cats = await api.getCategories();
     sh.shuffle(Random());
     if (mounted) {
       setState(() {
         streams = s;
         shorts = sh;
+        categories = cats;
         loading = false;
       });
     }
@@ -86,10 +89,33 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Widget _skeleton() {
+    return ListView(
+      children: [
+        Container(height: 200, margin: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.grey[900], borderRadius: BorderRadius.circular(12))),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 160,
+          child: ListView.builder(
+            scrollDirection: Axis.horizontal,
+            itemCount: 4,
+            itemBuilder: (_, __) => Container(
+              width: 220,
+              margin: const EdgeInsets.symmetric(horizontal: 8),
+              decoration: BoxDecoration(color: Colors.grey[900], borderRadius: BorderRadius.circular(12)),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final api = context.watch<ApiService>();
     final live = streams.where((s) => s['isLive'] == true).toList();
     final scheduled = streams.where((s) => s['isLive'] != true).toList();
+    final followingLive = live.where((s) => api.isFollowing(s['channelName']?.toString() ?? '')).toList();
 
     return Scaffold(
       appBar: AppBar(
@@ -125,11 +151,59 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
       body: loading
-          ? const Center(child: CircularProgressIndicator())
+          ? _skeleton()
           : RefreshIndicator(
               onRefresh: load,
               child: ListView(
                 children: [
+                  if (categories.isNotEmpty)
+                    SizedBox(
+                      height: 48,
+                      child: ListView.builder(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        itemCount: categories.length,
+                        itemBuilder: (_, i) {
+                          final c = categories[i];
+                          final name = c['name'] ?? c['title'] ?? c['id']?.toString() ?? 'Category';
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ActionChip(
+                              label: Text(name),
+                              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CategoryBrowseScreen(name: name))),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  if (live.isNotEmpty) ...[
+                    const Padding(padding: EdgeInsets.fromLTRB(16, 8, 16, 8), child: Text('Featured', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+                    _HeroCard(data: live.first, onTap: () => openItem(live.first), onChannel: () => openChannel(live.first['channelName'])),
+                  ],
+                  if (followingLive.isNotEmpty) ...[
+                    const Padding(padding: EdgeInsets.fromLTRB(16, 16, 16, 8), child: Text('Following', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+                    SizedBox(
+                      height: 200,
+                      child: ListView.builder(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        itemCount: followingLive.length,
+                        itemBuilder: (_, i) => _SmallCard(data: followingLive[i], onTap: () => openItem(followingLive[i]), onChannel: () => openChannel(followingLive[i]['channelName'])),
+                      ),
+                    ),
+                  ],
+                  if (live.isNotEmpty) ...[
+                    const Padding(padding: EdgeInsets.fromLTRB(16, 16, 16, 8), child: Text('Live Now', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+                    SizedBox(
+                      height: 200,
+                      child: ListView.builder(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        itemCount: live.length,
+                        itemBuilder: (_, i) => _SmallCard(data: live[i], onTap: () => openItem(live[i]), onChannel: () => openChannel(live[i]['channelName'])),
+                      ),
+                    ),
+                  ],
                   if (live.isEmpty)
                     Container(
                       width: double.infinity,
@@ -145,17 +219,29 @@ class _HomeScreenState extends State<HomeScreen> {
                         style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
                       ),
                     ),
-                  if (live.isNotEmpty) ...[
-                    const Padding(padding: EdgeInsets.fromLTRB(16, 16, 16, 8), child: Text('Live Now', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
-                    ...live.map((s) => _Card(data: s, onTap: () => openItem(s), onChannel: () => openChannel(s['channelName']))),
-                  ],
                   if (scheduled.isNotEmpty) ...[
-                    const Padding(padding: EdgeInsets.fromLTRB(16, 24, 16, 8), child: Text('Scheduled', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
-                    ...scheduled.map((s) => _Card(data: s, isLive: false, onTap: () => openItem(s), onChannel: () => openChannel(s['channelName']))),
+                    const Padding(padding: EdgeInsets.fromLTRB(16, 16, 16, 8), child: Text('Scheduled', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+                    SizedBox(
+                      height: 180,
+                      child: ListView.builder(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        itemCount: scheduled.length,
+                        itemBuilder: (_, i) => _SmallCard(data: scheduled[i], isLive: false, onTap: () => openItem(scheduled[i]), onChannel: () => openChannel(scheduled[i]['channelName'])),
+                      ),
+                    ),
                   ],
                   if (shorts.isNotEmpty) ...[
-                    const Padding(padding: EdgeInsets.fromLTRB(16, 24, 16, 8), child: Text('Shorts', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
-                    ...shorts.map((sh) => _Card(data: sh, isLive: false, isShort: true, onTap: () => openItem(sh), onChannel: () => openChannel(sh['channelName']))),
+                    const Padding(padding: EdgeInsets.fromLTRB(16, 16, 16, 8), child: Text('Shorts', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+                    SizedBox(
+                      height: 240,
+                      child: ListView.builder(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        itemCount: shorts.length,
+                        itemBuilder: (_, i) => _SmallCard(data: shorts[i], isLive: false, isShort: true, onTap: () => openItem(shorts[i]), onChannel: () => openChannel(shorts[i]['channelName'])),
+                      ),
+                    ),
                   ],
                   if (live.isEmpty && scheduled.isEmpty && shorts.isEmpty)
                     const Padding(padding: EdgeInsets.all(48), child: Center(child: Text('No content right now'))),
@@ -183,41 +269,63 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class _Card extends StatelessWidget {
+class _HeroCard extends StatelessWidget {
   final Map data;
-  final bool isLive;
-  final bool isShort;
   final VoidCallback onTap;
   final VoidCallback onChannel;
-  const _Card({required this.data, this.isLive = true, this.isShort = false, required this.onTap, required this.onChannel});
+  const _HeroCard({required this.data, required this.onTap, required this.onChannel});
 
   @override
   Widget build(BuildContext context) {
     final thumb = data['thumbnail'] ?? data['thumb'] ?? data['image'];
     final thumbUrl = thumb != null ? (thumb.toString().startsWith('http') ? thumb : 'https://88streams.st$thumb') : null;
+    final viewers = data['viewerCount'] ?? data['viewers'] ?? data['watching'];
 
     return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       child: InkWell(
         onTap: onTap,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (thumbUrl != null)
-              ClipRRect(
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
-                child: AspectRatio(
-                  aspectRatio: isShort ? 9 / 16 : 16 / 9,
-                  child: CachedNetworkImage(
-                    imageUrl: thumbUrl,
-                    fit: BoxFit.cover,
-                    placeholder: (_, __) => Container(color: Colors.grey[900]),
-                    errorWidget: (_, __, ___) => Container(color: Colors.grey[900], child: const Icon(Icons.image, size: 40)),
+            Stack(
+              children: [
+                if (thumbUrl != null)
+                  ClipRRect(
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+                    child: AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: CachedNetworkImage(
+                        imageUrl: thumbUrl,
+                        fit: BoxFit.cover,
+                        placeholder: (_, __) => Container(color: Colors.grey[900]),
+                        errorWidget: (_, __, ___) => Container(color: Colors.grey[900], child: const Icon(Icons.image, size: 40)),
+                      ),
+                    ),
+                  )
+                else
+                  Container(height: 180, color: Colors.grey[900], child: const Center(child: Icon(Icons.videocam, size: 40))),
+                Positioned(
+                  top: 8,
+                  left: 8,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(4)),
+                    child: const Text('LIVE', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
                   ),
                 ),
-              )
-            else
-              Container(height: isShort ? 200 : 180, color: Colors.grey[900], child: const Center(child: Icon(Icons.videocam, size: 40))),
+                if (viewers != null)
+                  Positioned(
+                    top: 8,
+                    right: 8,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(4)),
+                      child: Text('$viewers viewers', style: const TextStyle(color: Colors.white, fontSize: 12)),
+                    ),
+                  ),
+              ],
+            ),
             Padding(
               padding: const EdgeInsets.all(12),
               child: Row(
@@ -225,11 +333,11 @@ class _Card extends StatelessWidget {
                   GestureDetector(
                     onTap: onChannel,
                     child: CircleAvatar(
-                      radius: 18,
+                      radius: 20,
                       backgroundImage: data['avatar'] != null || data['channelAvatar'] != null
                           ? NetworkImage('https://88streams.st${data['avatar'] ?? data['channelAvatar']}')
                           : null,
-                      child: (data['avatar'] == null && data['channelAvatar'] == null) ? const Icon(Icons.person, size: 18) : null,
+                      child: (data['avatar'] == null && data['channelAvatar'] == null) ? const Icon(Icons.person, size: 20) : null,
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -250,12 +358,109 @@ class _Card extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (isLive) const Chip(label: Text('LIVE', style: TextStyle(color: Colors.white, fontSize: 10)), backgroundColor: Colors.red, visualDensity: VisualDensity.compact),
-                  if (isShort) const Chip(label: Text('SHORT', style: TextStyle(color: Colors.white, fontSize: 10)), backgroundColor: Colors.purple, visualDensity: VisualDensity.compact),
                 ],
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SmallCard extends StatelessWidget {
+  final Map data;
+  final bool isLive;
+  final bool isShort;
+  final VoidCallback onTap;
+  final VoidCallback onChannel;
+  const _SmallCard({required this.data, this.isLive = true, this.isShort = false, required this.onTap, required this.onChannel});
+
+  @override
+  Widget build(BuildContext context) {
+    final thumb = data['thumbnail'] ?? data['thumb'] ?? data['image'];
+    final thumbUrl = thumb != null ? (thumb.toString().startsWith('http') ? thumb : 'https://88streams.st$thumb') : null;
+    final viewers = data['viewerCount'] ?? data['viewers'] ?? data['watching'];
+
+    return Container(
+      width: isShort ? 140 : 220,
+      margin: const EdgeInsets.symmetric(horizontal: 4),
+      child: Card(
+        margin: EdgeInsets.zero,
+        child: InkWell(
+          onTap: onTap,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Stack(
+                children: [
+                  if (thumbUrl != null)
+                    ClipRRect(
+                      borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+                      child: AspectRatio(
+                        aspectRatio: isShort ? 9 / 16 : 16 / 9,
+                        child: CachedNetworkImage(
+                          imageUrl: thumbUrl,
+                          fit: BoxFit.cover,
+                          placeholder: (_, __) => Container(color: Colors.grey[900]),
+                          errorWidget: (_, __, ___) => Container(color: Colors.grey[900], child: const Icon(Icons.image, size: 40)),
+                        ),
+                      ),
+                    )
+                  else
+                    Container(height: isShort ? 180 : 100, color: Colors.grey[900], child: const Center(child: Icon(Icons.videocam, size: 30))),
+                  if (isLive)
+                    Positioned(
+                      top: 6,
+                      left: 6,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(4)),
+                        child: const Text('LIVE', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                      ),
+                    ),
+                  if (isShort)
+                    Positioned(
+                      top: 6,
+                      left: 6,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(color: Colors.purple, borderRadius: BorderRadius.circular(4)),
+                        child: const Text('SHORT', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                      ),
+                    ),
+                  if (viewers != null && isLive)
+                    Positioned(
+                      bottom: 6,
+                      right: 6,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(4)),
+                        child: Text('$viewers', style: const TextStyle(color: Colors.white, fontSize: 10)),
+                      ),
+                    ),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.all(8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      (data['title'] ?? 'Untitled').toString().toUpperCase(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                    GestureDetector(
+                      onTap: onChannel,
+                      child: Text(data['channelName'] ?? data['username'] ?? '', style: const TextStyle(color: Colors.purple, fontSize: 11), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -38,7 +38,7 @@ class _MainScreenState extends State<MainScreen> {
                   }
                 },
                 child: Container(
-                  width: 180,
+                  width: 200,
                   decoration: BoxDecoration(
                     color: Colors.black,
                     borderRadius: BorderRadius.circular(12),
@@ -63,11 +63,11 @@ class _MainScreenState extends State<MainScreen> {
                                 MiniPlayer.currentData?['title'] ?? 'Playing',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 12),
+                                style: const TextStyle(fontSize: 12, color: Colors.white),
                               ),
                             ),
                             IconButton(
-                              icon: const Icon(Icons.close, size: 18),
+                              icon: const Icon(Icons.close, size: 18, color: Colors.white),
                               onPressed: () {
                                 setState(() => MiniPlayer.stop());
                               },

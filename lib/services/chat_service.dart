@@ -101,6 +101,7 @@ class ChatService extends ChangeNotifier {
       'isBroadcaster': msg['isBroadcaster'] == true,
       'isModerator': msg['isModerator'] == true,
       'isVip': msg['isVip'] == true || msg['vip'] == true || msg['isVIP'] == true,
+      'timestamp': DateTime.now().millisecondsSinceEpoch,
     };
 
     messages.add(entry);
