@@ -1,7 +1,7 @@
 name: streamred_android
 description: 88 Streams mobile app
 publish_to: 'none'
-version: 1.40.0+32
+version: 1.41.0+33
 
 environment:
   sdk: '>=3.0.0 <4.0.0'

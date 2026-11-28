@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -61,20 +62,65 @@ class CategoryBrowseScreen extends StatefulWidget {
 class _CategoryBrowseScreenState extends State<CategoryBrowseScreen> {
   List items = [];
   bool loading = true;
+  bool loadingMore = false;
+  bool hasMore = true;
+  int offset = 0;
+  final int pageSize = 30;
+  final ScrollController _scrollController = ScrollController();
 
   @override
   void initState() {
     super.initState();
-    load();
+    load(reset: true);
+    _scrollController.addListener(_onScroll);
   }
 
-  Future<void> load() async {
-    final list = await context.read<ApiService>().getCategoryContent(widget.name);
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (_scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 200 && !loadingMore && hasMore) {
+      load(reset: false);
+    }
+  }
+
+  Future<void> load({bool reset = false}) async {
+    if (loadingMore) return;
+    if (reset) {
+      offset = 0;
+      hasMore = true;
+      setState(() { loading = true; items = []; });
+    } else {
+      setState(() => loadingMore = true);
+    }
+
+    final result = await context.read<ApiService>().getCategoryContentPaged(widget.name, limit: pageSize, offset: offset);
+    final list = (result['data'] as List?) ?? [];
+    final more = result['hasMore'] == true;
+
     final valid = list.where((item) {
       final url = item['videoUrl'] ?? item['hlsUrl'] ?? item['url'];
       return url != null && url.toString().isNotEmpty && url.toString() != 'null';
     }).toList();
-    if (mounted) setState(() { items = valid; loading = false; });
+
+    valid.shuffle(Random());
+
+    if (mounted) {
+      setState(() {
+        if (reset) {
+          items = valid;
+        } else {
+          items.addAll(valid);
+        }
+        offset += list.length;
+        hasMore = more && list.isNotEmpty;
+        loading = false;
+        loadingMore = false;
+      });
+    }
   }
 
   @override
@@ -86,8 +132,15 @@ class _CategoryBrowseScreenState extends State<CategoryBrowseScreen> {
           : items.isEmpty
               ? const Center(child: Text('No content in this category'))
               : ListView.builder(
-                  itemCount: items.length,
+                  controller: _scrollController,
+                  itemCount: items.length + (hasMore ? 1 : 0),
                   itemBuilder: (_, i) {
+                    if (i == items.length) {
+                      return const Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Center(child: CircularProgressIndicator()),
+                      );
+                    }
                     final item = items[i];
                     final thumb = item['thumbnail'] ?? item['thumb'] ?? item['image'];
                     final thumbUrl = thumb != null ? (thumb.toString().startsWith('http') ? thumb : 'https://88streams.st$thumb') : null;

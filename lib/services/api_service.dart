@@ -108,6 +108,23 @@ class ApiService extends ChangeNotifier {
     return [];
   }
 
+  /// Paginated videos. Returns map with 'data', 'hasMore', 'total'
+  Future<Map<String, dynamic>> getVideosPaged({int limit = 30, int offset = 0}) async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/api/videos?limit=$limit&offset=$offset'), headers: headers);
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final list = data is List ? data : (data['data'] ?? []);
+        return {
+          'data': list is List ? list : [],
+          'hasMore': data is Map ? (data['hasMore'] == true) : false,
+          'total': data is Map ? (data['total'] ?? 0) : 0,
+        };
+      }
+    } catch (_) {}
+    return {'data': [], 'hasMore': false, 'total': 0};
+  }
+
   Future<List> getChannels({int limit = 100}) async {
     try {
       final res = await http.get(Uri.parse('$baseUrl/api/channels?limit=$limit'), headers: headers);
@@ -150,6 +167,43 @@ class ApiService extends ChangeNotifier {
     return [];
   }
 
+  /// Paginated category content. Prefers browse endpoint with offset.
+  Future<Map<String, dynamic>> getCategoryContentPaged(String idOrName, {int limit = 30, int offset = 0}) async {
+    try {
+      final encoded = Uri.encodeComponent(idOrName);
+      final urls = [
+        '$baseUrl/api/categories/$encoded/browse?limit=$limit&offset=$offset',
+        '$baseUrl/api/videos?category=$encoded&limit=$limit&offset=$offset',
+      ];
+      for (final url in urls) {
+        final res = await http.get(Uri.parse(url), headers: headers);
+        if (res.statusCode == 200) {
+          final data = jsonDecode(res.body);
+          List list = [];
+          bool hasMore = false;
+          int total = 0;
+          if (data is Map) {
+            if (data['videos'] is Map) {
+              list = data['videos']['data'] ?? [];
+              hasMore = data['videos']['hasMore'] == true;
+              total = data['videos']['total'] ?? 0;
+            } else {
+              list = data['data'] ?? data['videos'] ?? [];
+              hasMore = data['hasMore'] == true;
+              total = data['total'] ?? 0;
+            }
+          } else if (data is List) {
+            list = data;
+          }
+          if (list.isNotEmpty) {
+            return {'data': list, 'hasMore': hasMore, 'total': total};
+          }
+        }
+      }
+    } catch (_) {}
+    return {'data': [], 'hasMore': false, 'total': 0};
+  }
+
   Future<void> syncFollows() async {
     if (!isLoggedIn) return;
     try {
@@ -178,6 +232,27 @@ class ApiService extends ChangeNotifier {
       }
     } catch (_) {}
     return [];
+  }
+
+  /// Paginated shorts using cursor. Returns map with 'data', 'nextCursor', 'hasMore'
+  Future<Map<String, dynamic>> getShortsPaged({int limit = 30, String? cursor}) async {
+    try {
+      var url = '$baseUrl/api/shorts?limit=$limit';
+      if (cursor != null && cursor.isNotEmpty) {
+        url += '&cursor=${Uri.encodeComponent(cursor)}';
+      }
+      final res = await http.get(Uri.parse(url), headers: headers);
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final list = data is List ? data : (data['data'] ?? []);
+        return {
+          'data': list is List ? list : [],
+          'nextCursor': data is Map ? data['nextCursor']?.toString() : null,
+          'hasMore': data is Map ? (data['hasMore'] == true) : false,
+        };
+      }
+    } catch (_) {}
+    return {'data': [], 'nextCursor': null, 'hasMore': false};
   }
 
   Future<Map> search(String query) async {

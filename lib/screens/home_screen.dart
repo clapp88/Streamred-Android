@@ -21,25 +21,63 @@ class _HomeScreenState extends State<HomeScreen> {
   List shorts = [];
   List categories = [];
   bool loading = true;
+  bool loadingMoreShorts = false;
+  bool hasMoreShorts = true;
+  String? nextShortsCursor;
+  final ScrollController _shortsScrollController = ScrollController();
 
   @override
   void initState() {
     super.initState();
     load();
+    _shortsScrollController.addListener(_onShortsScroll);
+  }
+
+  @override
+  void dispose() {
+    _shortsScrollController.dispose();
+    super.dispose();
+  }
+
+  void _onShortsScroll() {
+    if (_shortsScrollController.position.pixels >= _shortsScrollController.position.maxScrollExtent - 100 &&
+        !loadingMoreShorts && hasMoreShorts) {
+      loadMoreShorts();
+    }
   }
 
   Future<void> load() async {
     final api = context.read<ApiService>();
     final s = await api.getStreams(limit: 40);
-    final sh = await api.getShorts(limit: 50);
     final cats = await api.getCategories();
+    final shortsResult = await api.getShortsPaged(limit: 40);
+    final sh = (shortsResult['data'] as List?) ?? [];
     sh.shuffle(Random());
     if (mounted) {
       setState(() {
         streams = s;
         shorts = sh;
         categories = cats;
+        nextShortsCursor = shortsResult['nextCursor'] as String?;
+        hasMoreShorts = shortsResult['hasMore'] == true;
         loading = false;
+      });
+    }
+  }
+
+  Future<void> loadMoreShorts() async {
+    if (loadingMoreShorts || !hasMoreShorts) return;
+    setState(() => loadingMoreShorts = true);
+    final api = context.read<ApiService>();
+    final result = await api.getShortsPaged(limit: 30, cursor: nextShortsCursor);
+    final more = (result['data'] as List?) ?? [];
+    more.shuffle(Random());
+    if (mounted) {
+      setState(() {
+        shorts.addAll(more);
+        nextShortsCursor = result['nextCursor'] as String?;
+        hasMoreShorts = result['hasMore'] == true && more.isNotEmpty;
+        loadingMoreShorts = false;
       });
     }
   }
@@ -126,8 +164,8 @@ class _HomeScreenState extends State<HomeScreen> {
             onPressed: openFlyers,
             icon: Image.network(
               'https://88flyers.st/wp-content/uploads/2026/10/88FLYERS-wide_dark.png',
-              height: 24,
-              width: 70,
+              height: 36,
+              width: 100,
               fit: BoxFit.contain,
               errorBuilder: (_, __, ___) => const Icon(Icons.link),
             ),
@@ -137,16 +175,12 @@ class _HomeScreenState extends State<HomeScreen> {
             onPressed: openMerch,
             icon: Image.network(
               'https://88merch.st/wp-content/uploads/2025/04/88-MERCH-512px-scaled.png',
-              height: 24,
-              width: 70,
+              height: 36,
+              width: 100,
               fit: BoxFit.contain,
               errorBuilder: (_, __, ___) => const Icon(Icons.shopping_bag),
             ),
             tooltip: '88 Merch',
-          ),
-          TextButton(
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CategoriesScreen())),
-            child: const Text('Categories', style: TextStyle(fontSize: 16)),
           ),
         ],
       ),
@@ -236,10 +270,19 @@ class _HomeScreenState extends State<HomeScreen> {
                     SizedBox(
                       height: 240,
                       child: ListView.builder(
+                        controller: _shortsScrollController,
                         scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.symmetric(horizontal: 8),
-                        itemCount: shorts.length,
-                        itemBuilder: (_, i) => _SmallCard(data: shorts[i], isLive: false, isShort: true, onTap: () => openItem(shorts[i]), onChannel: () => openChannel(shorts[i]['channelName'])),
+                        itemCount: shorts.length + (hasMoreShorts ? 1 : 0),
+                        itemBuilder: (_, i) {
+                          if (i == shorts.length) {
+                            return const SizedBox(
+                              width: 80,
+                              child: Center(child: CircularProgressIndicator()),
+                            );
+                          }
+                          return _SmallCard(data: shorts[i], isLive: false, isShort: true, onTap: () => openItem(shorts[i]), onChannel: () => openChannel(shorts[i]['channelName']));
+                        },
                       ),
                     ),
                   ],
