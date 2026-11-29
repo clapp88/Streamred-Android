@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class VodPlayerScreen extends StatefulWidget {
   final Map<String, dynamic> data;
@@ -25,6 +26,7 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
   Timer? hideTimer;
   String? skipHint;
   Timer? hintTimer;
+  String? _fullUrl;
 
   @override
   void initState() {
@@ -45,12 +47,13 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
   }
 
   Future<void> _init() async {
-    final url = widget.data['videoUrl'] ?? widget.data['url'] ?? widget.data['hlsUrl'];
-    if (url == null) {
+    final url = widget.data['videoUrl'] ?? widget.data['url'] ?? widget.data['hlsUrl'] ?? widget.data['playbackUrl'];
+    if (url == null || url.toString().isEmpty) {
       setState(() => failed = true);
       return;
     }
     final full = url.toString().startsWith('http') ? url.toString() : 'https://88streams.st$url';
+    _fullUrl = full;
     final c = VideoPlayerController.networkUrl(Uri.parse(full));
     controller = c;
     try {
@@ -64,6 +67,14 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
     setState(() => initialized = true);
     c.play();
     _scheduleHide();
+  }
+
+  Future<void> _openInBrowser() async {
+    if (_fullUrl == null) return;
+    final uri = Uri.parse(_fullUrl!);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
   }
 
   void _onTick() {
@@ -320,7 +331,30 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
               ],
             ),
       body: failed
-          ? const Center(child: Text('This video could not be played', style: TextStyle(color: Colors.white70)))
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.error_outline, color: Colors.white70, size: 64),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'This video could not be played in the app',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.white70, fontSize: 18),
+                    ),
+                    const SizedBox(height: 24),
+                    if (_fullUrl != null)
+                      ElevatedButton.icon(
+                        onPressed: _openInBrowser,
+                        icon: const Icon(Icons.open_in_browser),
+                        label: const Text('Open in Browser'),
+                      ),
+                  ],
+                ),
+              ),
+            )
           : !initialized
               ? const Center(child: CircularProgressIndicator())
               : LayoutBuilder(

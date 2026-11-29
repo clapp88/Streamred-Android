@@ -1,7 +1,7 @@
 name: streamred_android
 description: 88 Streams mobile app
 publish_to: 'none'
-version: 1.41.0+33
+version: 1.43.0+35
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -19,6 +19,8 @@ dependencies:
   url_launcher: ^6.2.0
   wakelock_plus: ^1.2.0
   package_info_plus: ^10.2.2
+  path_provider: ^2.1.0
+  open_filex: ^4.4.0
 
 dev_dependencies:
   flutter_test:

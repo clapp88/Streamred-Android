@@ -108,7 +108,17 @@ class ApiService extends ChangeNotifier {
     return [];
   }
 
-  /// Paginated videos. Returns map with 'data', 'hasMore', 'total'
+  Future<List> getChannelVideos(String channelNanoId, {int limit = 50}) async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/api/channels/$channelNanoId/videos?limit=$limit'), headers: headers);
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        return data is List ? data : (data['data'] ?? []);
+      }
+    } catch (_) {}
+    return [];
+  }
+
   Future<Map<String, dynamic>> getVideosPaged({int limit = 30, int offset = 0}) async {
     try {
       final res = await http.get(Uri.parse('$baseUrl/api/videos?limit=$limit&offset=$offset'), headers: headers);
@@ -167,7 +177,6 @@ class ApiService extends ChangeNotifier {
     return [];
   }
 
-  /// Paginated category content. Prefers browse endpoint with offset.
   Future<Map<String, dynamic>> getCategoryContentPaged(String idOrName, {int limit = 30, int offset = 0}) async {
     try {
       final encoded = Uri.encodeComponent(idOrName);
@@ -234,7 +243,6 @@ class ApiService extends ChangeNotifier {
     return [];
   }
 
-  /// Paginated shorts using cursor. Returns map with 'data', 'nextCursor', 'hasMore'
   Future<Map<String, dynamic>> getShortsPaged({int limit = 30, String? cursor}) async {
     try {
       var url = '$baseUrl/api/shorts?limit=$limit';
