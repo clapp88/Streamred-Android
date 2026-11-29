@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/api_service.dart';
 import 'stream_screen.dart';
+import 'vod_player_screen.dart';
+import 'channel_screen.dart';
 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
@@ -59,10 +61,19 @@ class _SearchScreenState extends State<SearchScreen> {
                 if (videos.isNotEmpty) const ListTile(title: Text('Videos', style: TextStyle(fontWeight: FontWeight.bold))),
                 ...videos.map((v) => ListTile(
                       title: Text(v['title'] ?? ''),
-                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => StreamScreen(nanoId: v['nanoId'] ?? '', data: Map<String, dynamic>.from(v)))),
+                      subtitle: Text(v['channelName'] ?? ''),
+                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => VodPlayerScreen(data: Map<String, dynamic>.from(v)))),
                     )),
                 if (channels.isNotEmpty) const ListTile(title: Text('Channels', style: TextStyle(fontWeight: FontWeight.bold))),
-                ...channels.map((c) => ListTile(title: Text(c['name'] ?? c['username'] ?? ''))),
+                ...channels.map((c) => ListTile(
+                      title: Text(c['name'] ?? c['username'] ?? ''),
+                      onTap: () {
+                        final name = c['username'] ?? c['name'] ?? '';
+                        if (name.isNotEmpty) {
+                          Navigator.push(context, MaterialPageRoute(builder: (_) => ChannelScreen(name: name)));
+                        }
+                      },
+                    )),
               ],
             ),
           ),
