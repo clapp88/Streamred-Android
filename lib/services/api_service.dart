@@ -108,6 +108,16 @@ class ApiService extends ChangeNotifier {
     return [];
   }
 
+  Future<Map?> getChannelByUsername(String username) async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/api/channels/@$username'), headers: headers);
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body);
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<List> getChannelVideos(String channelNanoId, {int limit = 50}) async {
     try {
       final res = await http.get(Uri.parse('$baseUrl/api/channels/$channelNanoId/videos?limit=$limit'), headers: headers);

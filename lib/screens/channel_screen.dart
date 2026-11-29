@@ -15,7 +15,7 @@ class ChannelScreen extends StatefulWidget {
 class _ChannelScreenState extends State<ChannelScreen> {
   List videos = [];
   bool loading = true;
-  String? channelNanoId;
+  String? error;
 
   @override
   void initState() {
@@ -25,28 +25,39 @@ class _ChannelScreenState extends State<ChannelScreen> {
 
   Future<void> load() async {
     final api = context.read<ApiService>();
-    // Try to find the channel first to get nanoId
-    final channels = await api.getChannels(limit: 200);
-    final match = channels.cast<Map>().firstWhere(
-      (c) => c['username'] == widget.name || c['name'] == widget.name || c['channelName'] == widget.name,
-      orElse: () => {},
-    );
-    channelNanoId = match['nanoId']?.toString();
+    try {
+      // Preferred: look up channel by username
+      final channel = await api.getChannelByUsername(widget.name);
+      final nanoId = channel?['nanoId']?.toString();
 
-    List vids = [];
-    if (channelNanoId != null) {
-      vids = await api.getChannelVideos(channelNanoId!);
-    } else {
-      // Fallback: search videos by channel name
-      final all = await api.getVideos(limit: 100);
-      vids = all.where((v) => v['channelUsername'] == widget.name || v['channelName'] == widget.name).toList();
-    }
+      List vids = [];
+      if (nanoId != null && nanoId.isNotEmpty) {
+        vids = await api.getChannelVideos(nanoId, limit: 100);
+      }
 
-    if (mounted) {
-      setState(() {
-        videos = vids;
-        loading = false;
-      });
+      // Fallback if the above returns nothing
+      if (vids.isEmpty) {
+        final all = await api.getVideos(limit: 150);
+        vids = all.where((v) {
+          final u = v['channelUsername']?.toString() ?? '';
+          final n = v['channelName']?.toString() ?? '';
+          return u == widget.name || n == widget.name;
+        }).toList();
+      }
+
+      if (mounted) {
+        setState(() {
+          videos = vids;
+          loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          error = e.toString();
+          loading = false;
+        });
+      }
     }
   }
 
@@ -59,66 +70,75 @@ class _ChannelScreenState extends State<ChannelScreen> {
       appBar: AppBar(title: Text(widget.name)),
       body: loading
           ? const Center(child: CircularProgressIndicator())
-          : Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    children: [
-                      const CircleAvatar(radius: 48, child: Icon(Icons.person, size: 48)),
-                      const SizedBox(height: 16),
-                      Text(widget.name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 16),
-                      ElevatedButton(
-                        onPressed: () => api.toggleFollow(widget.name),
-                        child: Text(following ? 'Following' : 'Follow'),
+          : error != null
+              ? Center(child: Text('Error: $error'))
+              : Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        children: [
+                          const CircleAvatar(radius: 48, child: Icon(Icons.person, size: 48)),
+                          const SizedBox(height: 16),
+                          Text(widget.name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                          const SizedBox(height: 16),
+                          ElevatedButton(
+                            onPressed: () => api.toggleFollow(widget.name),
+                            child: Text(following ? 'Following' : 'Follow'),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
-                const Divider(),
-                const Padding(
-                  padding: EdgeInsets.all(12),
-                  child: Text('Videos', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                ),
-                Expanded(
-                  child: videos.isEmpty
-                      ? const Center(child: Text('No videos found for this channel'))
-                      : ListView.builder(
-                          itemCount: videos.length,
-                          itemBuilder: (_, i) {
-                            final item = videos[i];
-                            final thumb = item['thumbnail'] ?? item['thumb'];
-                            final thumbUrl = thumb != null
-                                ? (thumb.toString().startsWith('http') ? thumb : 'https://88streams.st$thumb')
-                                : null;
+                    ),
+                    const Divider(),
+                    const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Text('Videos', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                    ),
+                    Expanded(
+                      child: videos.isEmpty
+                          ? const Center(child: Text('No videos found for this channel'))
+                          : ListView.builder(
+                              itemCount: videos.length,
+                              itemBuilder: (_, i) {
+                                final item = videos[i];
+                                final thumb = item['thumbnail'] ?? item['thumb'] ?? item['playThumbnail'];
+                                final thumbUrl = thumb != null && thumb.toString().isNotEmpty
+                                    ? (thumb.toString().startsWith('http') ? thumb.toString() : 'https://88streams.st$thumb')
+                                    : null;
 
-                            return ListTile(
-                              leading: thumbUrl != null
-                                  ? ClipRRect(
-                                      borderRadius: BorderRadius.circular(4),
-                                      child: CachedNetworkImage(
-                                        imageUrl: thumbUrl,
-                                        width: 80,
-                                        height: 45,
-                                        fit: BoxFit.cover,
-                                      ),
-                                    )
-                                  : const Icon(Icons.videocam),
-                              title: Text(item['title'] ?? 'Untitled', maxLines: 2, overflow: TextOverflow.ellipsis),
-                              subtitle: Text(item['duration'] ?? ''),
-                              onTap: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(builder: (_) => VodPlayerScreen(data: Map<String, dynamic>.from(item))),
+                                return Card(
+                                  margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                  child: ListTile(
+                                    leading: thumbUrl != null
+                                        ? ClipRRect(
+                                            borderRadius: BorderRadius.circular(4),
+                                            child: CachedNetworkImage(
+                                              imageUrl: thumbUrl,
+                                              width: 90,
+                                              height: 50,
+                                              fit: BoxFit.cover,
+                                              placeholder: (_, __) => Container(width: 90, height: 50, color: Colors.grey[800]),
+                                              errorWidget: (_, __, ___) => Container(width: 90, height: 50, color: Colors.grey[800], child: const Icon(Icons.image)),
+                                            ),
+                                          )
+                                        : Container(width: 90, height: 50, color: Colors.grey[800], child: const Icon(Icons.videocam)),
+                                    title: Text(item['title']?.toString() ?? 'Untitled', maxLines: 2, overflow: TextOverflow.ellipsis),
+                                    subtitle: Text(item['duration']?.toString() ?? ''),
+                                    onTap: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => VodPlayerScreen(data: Map<String, dynamic>.from(item)),
+                                        ),
+                                      );
+                                    },
+                                  ),
                                 );
                               },
-                            );
-                          },
-                        ),
+                            ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
     );
   }
 }
