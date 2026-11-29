@@ -108,6 +108,19 @@ class ApiService extends ChangeNotifier {
     return [];
   }
 
+  static Future<Map<String, dynamic>?> fetchVideoDetail(String nanoId) async {
+    try {
+      final res = await http
+          .get(Uri.parse('$baseUrl/api/videos/$nanoId'))
+          .timeout(const Duration(seconds: 12));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map) return Map<String, dynamic>.from(data);
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<Map?> getChannelByUsername(String username) async {
     try {
       final res = await http.get(Uri.parse('$baseUrl/api/channels/@$username'), headers: headers);

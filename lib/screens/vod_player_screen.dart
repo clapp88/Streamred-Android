@@ -6,6 +6,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
+import '../services/api_service.dart';
 
 class VodPlayerScreen extends StatefulWidget {
   final Map<String, dynamic> data;
@@ -56,19 +57,43 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
     return match?.group(1);
   }
 
+  String _normalizeEmbedSrc(String src) {
+    var s = src.trim().replaceAll('&amp;', '&');
+    if (s.startsWith('//')) s = 'https:$s';
+    if (!s.startsWith('http')) s = 'https://$s';
+    s = s.replaceAll('/embed/embed/', '/embed/');
+    return s.replaceAllMapped(RegExp(r'([^:/])/{2,}'), (m) => '${m.group(1)}/');
+  }
+
   Future<void> _init() async {
-    final embedHtml = widget.data['inlineEmbedHtml']?.toString();
+    Map<String, dynamic> data = widget.data;
+    final nano = data['nanoId']?.toString();
+    final looksEmbedded = data['videoType']?.toString() == '2' ||
+        (data['inlineEmbedHtml']?.toString().isNotEmpty ?? false);
+    if (looksEmbedded && nano != null && nano.isNotEmpty) {
+      // List endpoints can return embed markup that belongs to a different
+      // video, so the single-video endpoint is the source of truth.
+      final detail = await ApiService.fetchVideoDetail(nano);
+      if (!mounted) return;
+      if (detail == null) {
+        setState(() => failed = true);
+        return;
+      }
+      data = detail;
+    }
+
+    final embedHtml = data['inlineEmbedHtml']?.toString();
     if (embedHtml != null && embedHtml.isNotEmpty) {
       final src = _extractEmbedSrc(embedHtml);
       if (src != null && src.isNotEmpty) {
         isEmbed = true;
-        _embedUrl = src.startsWith('http') ? src : 'https:$src';
+        _embedUrl = _normalizeEmbedSrc(src);
         await _initWebView();
         return;
       }
     }
 
-    final url = widget.data['videoUrl'] ?? widget.data['url'] ?? widget.data['hlsUrl'] ?? widget.data['playbackUrl'];
+    final url = data['videoUrl'] ?? data['url'] ?? data['hlsUrl'] ?? data['playbackUrl'];
     if (url == null || url.toString().isEmpty || url.toString() == 'null') {
       setState(() => failed = true);
       return;
