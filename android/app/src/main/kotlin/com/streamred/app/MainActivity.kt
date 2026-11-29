@@ -7,6 +7,8 @@ import android.app.PictureInPictureParams
 import android.content.res.Configuration
 import android.os.Build
 import android.util.Rational
+import android.view.View
+import android.view.WindowInsets
 
 class MainActivity: FlutterActivity() {
     private val CHANNEL = "com.streamred.app/pip"
@@ -32,8 +34,34 @@ class MainActivity: FlutterActivity() {
                     pipHeight = call.argument<Int>("height") ?: 9
                     result.success(null)
                 }
+                "getBottomOverlap" -> result.success(bottomOverlapDp())
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    private fun bottomOverlapDp(): Double {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return 0.0
+        return try {
+            val decor = window.decorView
+            val insets = decor.rootWindowInsets ?: return 0.0
+            val nav = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+            } else {
+                @Suppress("DEPRECATION")
+                insets.stableInsetBottom
+            }
+            val content = findViewById<View>(android.R.id.content)
+            val contentLoc = IntArray(2)
+            val decorLoc = IntArray(2)
+            content.getLocationOnScreen(contentLoc)
+            decor.getLocationOnScreen(decorLoc)
+            val contentBottom = contentLoc[1] + content.height
+            val decorBottom = decorLoc[1] + decor.height
+            val overlap = maxOf(0, nav - (decorBottom - contentBottom))
+            overlap / resources.displayMetrics.density.toDouble()
+        } catch (e: Exception) {
+            0.0
         }
     }
 

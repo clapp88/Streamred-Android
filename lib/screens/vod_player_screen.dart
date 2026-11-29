@@ -190,7 +190,6 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
   }
 
   Future<void> _enterPip() async {
-    if (isEmbed) return;
     WakelockPlus.enable();
     try {
       final ok = await _pip.invokeMethod('enterPip', _pipSize());
@@ -415,7 +414,7 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
           : AppBar(
               title: Text(widget.data['title']?.toString() ?? 'Video'),
               actions: [
-                if (initialized && !isEmbed)
+                if (initialized)
                   IconButton(
                     icon: const Icon(Icons.picture_in_picture_alt),
                     tooltip: 'Pop out',
@@ -468,7 +467,11 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
               ? Column(
                   children: [
                     Expanded(child: WebViewWidget(controller: webController!)),
-                    if (!inPip) EmbedControls(controller: webController!, compact: landscape),
+                    if (!inPip) EmbedControls(
+                      controller: webController!,
+                      compact: landscape,
+                      onPlayingChanged: (playing) => _syncAutoPip(playing != false),
+                    ),
                   ],
                 )
               : !initialized

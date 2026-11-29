@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 const String _finder = r'''
@@ -67,13 +68,17 @@ String _commandScript(String body) => '''
 class EmbedControls extends StatefulWidget {
   final WebViewController controller;
   final bool compact;
-  const EmbedControls({super.key, required this.controller, this.compact = false});
+  final ValueChanged<bool?>? onPlayingChanged;
+  const EmbedControls({super.key, required this.controller, this.compact = false, this.onPlayingChanged});
 
   @override
   State<EmbedControls> createState() => _EmbedControlsState();
 }
 
-class _EmbedControlsState extends State<EmbedControls> {
+class _EmbedControlsState extends State<EmbedControls> with WidgetsBindingObserver {
+  static const _channel = MethodChannel('com.streamred.app/pip');
+  double _nativeInset = 0;
+  bool? _reportedPlaying;
   Timer? _poll;
   bool _busy = false;
   bool _available = false;
@@ -89,13 +94,34 @@ class _EmbedControlsState extends State<EmbedControls> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _loadInset();
     _poll = Timer.periodic(const Duration(milliseconds: 600), (_) => _refresh());
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeMetrics() {
+    _loadInset();
+  }
+
+  Future<void> _loadInset() async {
+    try {
+      final v = await _channel.invokeMethod<double>('getBottomOverlap');
+      if (mounted && v != null && v != _nativeInset) setState(() => _nativeInset = v);
+    } catch (_) {}
+  }
+
+  void _reportPlaying(bool? playing) {
+    if (_reportedPlaying == playing) return;
+    _reportedPlaying = playing;
+    widget.onPlayingChanged?.call(playing);
   }
 
   Object? _decode(Object raw) {
@@ -119,6 +145,7 @@ class _EmbedControlsState extends State<EmbedControls> {
       if (!mounted) return;
       if (data is Map && data['ok'] == true) {
         _misses = 0;
+        _reportPlaying(data['paused'] != true || data['ad'] == true);
         setState(() {
           _available = true;
           _ad = data['ad'] == true;
@@ -127,11 +154,15 @@ class _EmbedControlsState extends State<EmbedControls> {
           _dur = (data['d'] as num).toDouble();
           if (!_dragging) _pos = (data['t'] as num).toDouble();
         });
-      } else if (++_misses >= 3 && _available) {
-        setState(() => _available = false);
+      } else if (++_misses >= 3) {
+        _reportPlaying(null);
+        if (_available) setState(() => _available = false);
       }
     } catch (_) {
-      if (++_misses >= 3 && _available && mounted) setState(() => _available = false);
+      if (++_misses >= 3) {
+        _reportPlaying(null);
+        if (_available && mounted) setState(() => _available = false);
+      }
     } finally {
       _busy = false;
     }
@@ -180,12 +211,14 @@ class _EmbedControlsState extends State<EmbedControls> {
     if (!_available || _ad || _dur <= 0) return const SizedBox.shrink();
 
     final current = (_dragging ? _dragValue : _pos).clamp(0, _dur).toDouble();
+    final viewInset = MediaQuery.viewPaddingOf(context).bottom;
+    final bottomInset = viewInset > _nativeInset ? viewInset : _nativeInset;
 
     return Container(
       color: Colors.black,
       padding: EdgeInsets.fromLTRB(8, 0, 8, widget.compact ? 0 : 6),
-      child: SafeArea(
-        top: false,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
