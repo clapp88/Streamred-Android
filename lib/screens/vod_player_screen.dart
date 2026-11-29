@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import '../services/api_service.dart';
+import 'embed_controls.dart';
 
 class VodPlayerScreen extends StatefulWidget {
   final Map<String, dynamic> data;
@@ -464,7 +465,12 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
               ),
             )
           : isEmbed && webController != null
-              ? WebViewWidget(controller: webController!)
+              ? Column(
+                  children: [
+                    Expanded(child: WebViewWidget(controller: webController!)),
+                    if (!inPip) EmbedControls(controller: webController!, compact: landscape),
+                  ],
+                )
               : !initialized
                   ? const Center(child: CircularProgressIndicator())
                   : LayoutBuilder(

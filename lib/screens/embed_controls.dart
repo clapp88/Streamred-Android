@@ -1,0 +1,259 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+
+const String _finder = r'''
+function __srVideos(doc, out) {
+  try {
+    var vs = doc.querySelectorAll('video');
+    for (var i = 0; i < vs.length; i++) out.push(vs[i]);
+    var fs = doc.querySelectorAll('iframe');
+    for (var j = 0; j < fs.length; j++) {
+      try { if (fs[j].contentDocument) __srVideos(fs[j].contentDocument, out); } catch (e) {}
+    }
+  } catch (e) {}
+  return out;
+}
+function __srMain() {
+  var all = __srVideos(document, []);
+  var main = null;
+  for (var i = 0; i < all.length; i++) {
+    var d = all[i].duration;
+    if (isFinite(d) && d > 0 && (!main || d > main.duration)) main = all[i];
+  }
+  return { main: main, all: all };
+}
+''';
+
+const String _statusScript = '''
+(function() {
+  $_finder
+  var r = __srMain();
+  var m = r.main;
+  if (!m) return JSON.stringify({ ok: false });
+  var ad = false;
+  for (var i = 0; i < r.all.length; i++) {
+    var v = r.all[i];
+    if (v !== m && !v.paused && v.readyState > 0 && v.offsetWidth > 0) ad = true;
+  }
+  try {
+    if (document.querySelector('.ad-showing, .ytp-ad-player-overlay, .ytp-ad-text, .videoAdUi, .ima-ad-container')) {
+      var c = document.querySelector('.ima-ad-container');
+      if (!c || c.offsetHeight > 0) ad = true;
+    }
+  } catch (e) {}
+  return JSON.stringify({
+    ok: true,
+    t: m.currentTime,
+    d: m.duration,
+    paused: m.paused,
+    buffering: !m.paused && m.readyState < 3,
+    ad: ad
+  });
+})()
+''';
+
+String _commandScript(String body) => '''
+(function() {
+  $_finder
+  var m = __srMain().main;
+  if (!m) return 'none';
+  $body
+  return 'done';
+})()
+''';
+
+class EmbedControls extends StatefulWidget {
+  final WebViewController controller;
+  final bool compact;
+  const EmbedControls({super.key, required this.controller, this.compact = false});
+
+  @override
+  State<EmbedControls> createState() => _EmbedControlsState();
+}
+
+class _EmbedControlsState extends State<EmbedControls> {
+  Timer? _poll;
+  bool _busy = false;
+  bool _available = false;
+  bool _ad = false;
+  bool _paused = true;
+  bool _buffering = false;
+  double _pos = 0;
+  double _dur = 0;
+  bool _dragging = false;
+  double _dragValue = 0;
+  int _misses = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _poll = Timer.periodic(const Duration(milliseconds: 600), (_) => _refresh());
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  Object? _decode(Object raw) {
+    var value = raw;
+    for (var i = 0; i < 2 && value is String; i++) {
+      try {
+        value = jsonDecode(value);
+      } catch (_) {
+        break;
+      }
+    }
+    return value;
+  }
+
+  Future<void> _refresh() async {
+    if (_busy || !mounted) return;
+    _busy = true;
+    try {
+      final raw = await widget.controller.runJavaScriptReturningResult(_statusScript);
+      final data = _decode(raw);
+      if (!mounted) return;
+      if (data is Map && data['ok'] == true) {
+        _misses = 0;
+        setState(() {
+          _available = true;
+          _ad = data['ad'] == true;
+          _paused = data['paused'] == true;
+          _buffering = data['buffering'] == true;
+          _dur = (data['d'] as num).toDouble();
+          if (!_dragging) _pos = (data['t'] as num).toDouble();
+        });
+      } else if (++_misses >= 3 && _available) {
+        setState(() => _available = false);
+      }
+    } catch (_) {
+      if (++_misses >= 3 && _available && mounted) setState(() => _available = false);
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<void> _run(String body) async {
+    try {
+      await widget.controller.runJavaScript(_commandScript(body));
+    } catch (_) {}
+    unawaited(_refresh());
+  }
+
+  void _togglePlay() => _run('if (m.paused) { m.play(); } else { m.pause(); }');
+
+  void _skip(int seconds) {
+    setState(() => _pos = (_pos + seconds).clamp(0, _dur).toDouble());
+    _run('m.currentTime = Math.max(0, Math.min(m.duration, m.currentTime + ($seconds)));');
+  }
+
+  void _seekTo(double seconds) {
+    _run('m.currentTime = ${seconds.toStringAsFixed(2)};');
+  }
+
+  String _fmt(double seconds) {
+    final d = Duration(seconds: seconds.isFinite ? seconds.round() : 0);
+    final h = d.inHours;
+    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return h > 0 ? '$h:$m:$s' : '${d.inMinutes}:$s';
+  }
+
+  Widget _skipButton(String label, int seconds) {
+    return TextButton(
+      style: TextButton.styleFrom(
+        minimumSize: const Size(44, 36),
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        foregroundColor: Colors.white,
+      ),
+      onPressed: () => _skip(seconds),
+      child: Text(label, style: const TextStyle(fontSize: 13)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_available || _ad || _dur <= 0) return const SizedBox.shrink();
+
+    final current = (_dragging ? _dragValue : _pos).clamp(0, _dur).toDouble();
+
+    return Container(
+      color: Colors.black,
+      padding: EdgeInsets.fromLTRB(8, 0, 8, widget.compact ? 0 : 6),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Text(_fmt(current), style: const TextStyle(color: Colors.white, fontSize: 12)),
+                Expanded(
+                  child: SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      trackHeight: 3,
+                      activeTrackColor: Colors.red,
+                      inactiveTrackColor: Colors.white24,
+                      thumbColor: Colors.red,
+                      overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+                    ),
+                    child: Slider(
+                      min: 0,
+                      max: _dur,
+                      value: current,
+                      onChangeStart: (v) => setState(() {
+                        _dragging = true;
+                        _dragValue = v;
+                      }),
+                      onChanged: (v) => setState(() => _dragValue = v),
+                      onChangeEnd: (v) {
+                        setState(() {
+                          _pos = v;
+                          _dragging = false;
+                        });
+                        _seekTo(v);
+                      },
+                    ),
+                  ),
+                ),
+                Text(_fmt(_dur), style: const TextStyle(color: Colors.white, fontSize: 12)),
+              ],
+            ),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _skipButton('-5m', -300),
+                  _skipButton('-1m', -60),
+                  _skipButton('-10s', -10),
+                  IconButton(
+                    iconSize: 40,
+                    icon: _buffering
+                        ? const SizedBox(
+                            width: 28,
+                            height: 28,
+                            child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                          )
+                        : Icon(
+                            _paused ? Icons.play_circle_filled : Icons.pause_circle_filled,
+                            color: Colors.white,
+                          ),
+                    onPressed: _togglePlay,
+                  ),
+                  _skipButton('+10s', 10),
+                  _skipButton('+1m', 60),
+                  _skipButton('+5m', 300),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
