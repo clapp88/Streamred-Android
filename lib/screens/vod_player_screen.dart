@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 class VodPlayerScreen extends StatefulWidget {
   final Map<String, dynamic> data;
@@ -18,6 +20,8 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
   bool inPip = false;
   bool _autoPipOn = false;
   VideoPlayerController? controller;
+  WebViewController? webController;
+  bool isEmbed = false;
   bool initialized = false;
   bool failed = false;
   bool showControls = true;
@@ -27,6 +31,7 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
   String? skipHint;
   Timer? hintTimer;
   String? _fullUrl;
+  String? _embedUrl;
 
   @override
   void initState() {
@@ -46,9 +51,25 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
     _init();
   }
 
+  String? _extractEmbedSrc(String html) {
+    final match = RegExp(r'''src\s*=\s*["']([^"']+)["']''', caseSensitive: false).firstMatch(html);
+    return match?.group(1);
+  }
+
   Future<void> _init() async {
+    final embedHtml = widget.data['inlineEmbedHtml']?.toString();
+    if (embedHtml != null && embedHtml.isNotEmpty) {
+      final src = _extractEmbedSrc(embedHtml);
+      if (src != null && src.isNotEmpty) {
+        isEmbed = true;
+        _embedUrl = src.startsWith('http') ? src : 'https:$src';
+        await _initWebView();
+        return;
+      }
+    }
+
     final url = widget.data['videoUrl'] ?? widget.data['url'] ?? widget.data['hlsUrl'] ?? widget.data['playbackUrl'];
-    if (url == null || url.toString().isEmpty) {
+    if (url == null || url.toString().isEmpty || url.toString() == 'null') {
       setState(() => failed = true);
       return;
     }
@@ -69,9 +90,40 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
     _scheduleHide();
   }
 
+  Future<void> _initWebView() async {
+    late final PlatformWebViewControllerCreationParams params;
+    if (WebViewPlatform.instance is AndroidWebViewPlatform) {
+      params = const PlatformWebViewControllerCreationParams();
+    } else {
+      params = const PlatformWebViewControllerCreationParams();
+    }
+
+    final controller = WebViewController.fromPlatformCreationParams(params)
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onPageFinished: (_) {
+            if (mounted) setState(() => initialized = true);
+          },
+        ),
+      )
+      ..loadRequest(Uri.parse(_embedUrl!));
+
+    if (controller.platform is AndroidWebViewController) {
+      (controller.platform as AndroidWebViewController).setMediaPlaybackRequiresUserGesture(false);
+    }
+
+    webController = controller;
+    if (mounted) setState(() => initialized = true);
+  }
+
   Future<void> _openInBrowser() async {
-    if (_fullUrl == null) return;
-    final uri = Uri.parse(_fullUrl!);
+    final nano = widget.data['nanoId']?.toString();
+    final url = nano != null && nano.isNotEmpty
+        ? 'https://88streams.st/v/$nano'
+        : (_fullUrl ?? _embedUrl);
+    if (url == null) return;
+    final uri = Uri.parse(url);
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     }
@@ -99,6 +151,7 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
   }
 
   Future<void> _enterPip() async {
+    if (isEmbed) return;
     WakelockPlus.enable();
     try {
       final ok = await _pip.invokeMethod('enterPip', _pipSize());
@@ -121,6 +174,7 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
   }
 
   void _toggleControls() {
+    if (isEmbed) return;
     setState(() => showControls = !showControls);
     if (showControls) _scheduleHide();
   }
@@ -322,12 +376,17 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
           : AppBar(
               title: Text(widget.data['title']?.toString() ?? 'Video'),
               actions: [
-                if (initialized)
+                if (initialized && !isEmbed)
                   IconButton(
                     icon: const Icon(Icons.picture_in_picture_alt),
                     tooltip: 'Pop out',
                     onPressed: _enterPip,
                   ),
+                IconButton(
+                  icon: const Icon(Icons.open_in_browser),
+                  tooltip: 'Open in browser',
+                  onPressed: _openInBrowser,
+                ),
               ],
             ),
       body: failed
@@ -345,54 +404,55 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
                       style: TextStyle(color: Colors.white70, fontSize: 18),
                     ),
                     const SizedBox(height: 24),
-                    if (_fullUrl != null)
-                      ElevatedButton.icon(
-                        onPressed: _openInBrowser,
-                        icon: const Icon(Icons.open_in_browser),
-                        label: const Text('Open in Browser'),
-                      ),
+                    ElevatedButton.icon(
+                      onPressed: _openInBrowser,
+                      icon: const Icon(Icons.open_in_browser),
+                      label: const Text('Open on Website'),
+                    ),
                   ],
                 ),
               ),
             )
-          : !initialized
-              ? const Center(child: CircularProgressIndicator())
-              : LayoutBuilder(
-                  builder: (context, box) {
-                    return GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: _toggleControls,
-                      onDoubleTapDown: (d) {
-                        final left = d.localPosition.dx < box.maxWidth / 2;
-                        _skip(Duration(seconds: left ? -10 : 10));
-                      },
-                      onDoubleTap: () {},
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          Center(
-                            child: AspectRatio(
-                              aspectRatio: _videoAspect,
-                              child: VideoPlayer(controller!),
-                            ),
-                          ),
-                          if (controller!.value.isBuffering)
-                            const Center(child: CircularProgressIndicator()),
-                          if (skipHint != null && !inPip)
-                            Center(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                                decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)),
-                                child: Text(skipHint!, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+          : isEmbed && webController != null
+              ? WebViewWidget(controller: webController!)
+              : !initialized
+                  ? const Center(child: CircularProgressIndicator())
+                  : LayoutBuilder(
+                      builder: (context, box) {
+                        return GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _toggleControls,
+                          onDoubleTapDown: (d) {
+                            final left = d.localPosition.dx < box.maxWidth / 2;
+                            _skip(Duration(seconds: left ? -10 : 10));
+                          },
+                          onDoubleTap: () {},
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              Center(
+                                child: AspectRatio(
+                                  aspectRatio: _videoAspect,
+                                  child: VideoPlayer(controller!),
+                                ),
                               ),
-                            ),
-                          if (showControls && !inPip)
-                            Positioned(left: 0, right: 0, bottom: 0, child: _controls()),
-                        ],
-                      ),
-                    );
-                  },
-                ),
+                              if (controller!.value.isBuffering)
+                                const Center(child: CircularProgressIndicator()),
+                              if (skipHint != null && !inPip)
+                                Center(
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                                    decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)),
+                                    child: Text(skipHint!, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                                  ),
+                                ),
+                              if (showControls && !inPip)
+                                Positioned(left: 0, right: 0, bottom: 0, child: _controls()),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
     );
   }
 }
