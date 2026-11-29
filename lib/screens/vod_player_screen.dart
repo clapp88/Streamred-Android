@@ -142,10 +142,23 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
     if (mounted) setState(() => initialized = true);
   }
 
+  Future<void> _retry() async {
+    controller?.removeListener(_onTick);
+    await controller?.dispose();
+    controller = null;
+    webController = null;
+    setState(() {
+      failed = false;
+      initialized = false;
+      isEmbed = false;
+    });
+    await _init();
+  }
+
   Future<void> _openInBrowser() async {
     final nano = widget.data['nanoId']?.toString();
     final url = nano != null && nano.isNotEmpty
-        ? 'https://88streams.st/v/$nano'
+        ? 'https://88streams.st/${widget.data['isShort'] == true ? 'shorts' : 'video'}/$nano'
         : (_fullUrl ?? _embedUrl);
     if (url == null) return;
     final uri = Uri.parse(url);
@@ -424,11 +437,23 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
                     const Icon(Icons.error_outline, color: Colors.white70, size: 64),
                     const SizedBox(height: 16),
                     const Text(
-                      'This video could not be played in the app',
+                      'This video could not be loaded',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: Colors.white70, fontSize: 18),
                     ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'The server may be having trouble delivering this file. Try again, or check it on the website.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.white54, fontSize: 14),
+                    ),
                     const SizedBox(height: 24),
+                    ElevatedButton.icon(
+                      onPressed: _retry,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Try Again'),
+                    ),
+                    const SizedBox(height: 12),
                     ElevatedButton.icon(
                       onPressed: _openInBrowser,
                       icon: const Icon(Icons.open_in_browser),

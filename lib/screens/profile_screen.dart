@@ -42,12 +42,12 @@ class ProfileScreen extends StatelessWidget {
           ListTile(
             leading: const Icon(Icons.description),
             title: const Text('Terms of Service'),
-            onTap: () => _openUrl('https://88streams.st/terms'),
+            onTap: () => _openUrl('https://88streams.st/page/terms'),
           ),
           ListTile(
             leading: const Icon(Icons.privacy_tip),
             title: const Text('Privacy Policy'),
-            onTap: () => _openUrl('https://88streams.st/privacy'),
+            onTap: () => _openUrl('https://88streams.st/page/privacy-policy'),
           ),
           const SizedBox(height: 16),
           OutlinedButton(onPressed: api.logout, child: const Text('Log Out')),
