@@ -8,6 +8,7 @@ import '../services/api_service.dart';
 import '../services/chat_service.dart';
 import '../widgets/user_avatar.dart';
 import '../widgets/follow_action.dart';
+import '../widgets/live_controls.dart';
 
 class MiniPlayer {
   static const platform = MethodChannel('com.streamred.app/pip');
@@ -18,6 +19,10 @@ class MiniPlayer {
   static bool isVisible = false;
   static final ValueNotifier<bool> pip = ValueNotifier(false);
   static String? _sentKey;
+  static String? _url;
+  static final ValueNotifier<int> revision = ValueNotifier(0);
+
+  static bool get isLiveStream => currentData?['isLive'] == true || currentData?['hlsUrl'] != null;
 
   static bool get isMuted => (controller?.value.volume ?? 1) == 0;
 
@@ -48,12 +53,54 @@ class MiniPlayer {
     await c.setVolume(c.value.volume == 0 ? 1.0 : 0.0);
   }
 
+  static Future<void> rewind() async {
+    final c = controller;
+    if (c == null || !c.value.isInitialized) return;
+    final target = c.value.position - const Duration(seconds: kRewindSeconds);
+    await c.seekTo(target < Duration.zero ? Duration.zero : target);
+  }
+
+  static Future<void> goLive() async {
+    final c = controller;
+    if (c == null) return;
+    final v = c.value;
+    if (!v.isInitialized || v.hasError || v.duration <= Duration.zero) {
+      restart();
+      return;
+    }
+    final target = v.duration - kLiveEdgeCushion;
+    await c.seekTo(target > Duration.zero ? target : v.duration);
+    await c.play();
+    Future.delayed(const Duration(seconds: 4), () {
+      if (controller == c && c.value.hasError) restart();
+    });
+  }
+
+  static void restart() {
+    final id = currentId, data = currentData, url = _url;
+    if (id == null || data == null || url == null) return;
+    final oldController = controller;
+    final oldChewie = chewie;
+    oldController?.removeListener(_syncPipControls);
+    _build(id, data, url);
+    revision.value++;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      oldController?.dispose();
+      oldChewie?.dispose();
+    });
+  }
+
   static Future<dynamic> _onPlatformCall(MethodCall call) async {
     if (call.method == 'pipAction') {
-      if (call.arguments == 'mute') {
-        await toggleMute();
-      } else {
-        await togglePlay();
+      switch (call.arguments) {
+        case 'mute':
+          await toggleMute();
+        case 'rewind':
+          await rewind();
+        case 'live':
+          await goLive();
+        default:
+          await togglePlay();
       }
     } else if (call.method == 'pipChanged') {
       pip.value = call.arguments == true;
@@ -64,7 +111,9 @@ class MiniPlayer {
     final c = controller;
     if (c == null) return;
     final v = c.value;
-    final key = '${v.isInitialized}|${v.isPlaying}|${v.volume == 0}';
+    final live = isLiveStream;
+    final behind = live && isBehindLive(v);
+    final key = '${v.isInitialized}|${v.isPlaying}|${v.volume == 0}|$behind';
     if (!force && key == _sentKey) return;
     _sentKey = key;
     platform.invokeMethod('setPipControls', {
@@ -72,13 +121,21 @@ class MiniPlayer {
       'playing': v.isPlaying,
       'showMute': true,
       'muted': v.volume == 0,
+      'showRewind': true,
+      'showLive': behind,
     }).catchError((_) {});
   }
 
   static void start(String id, Map<String, dynamic> data, String url) {
     stop();
+    _build(id, data, url);
+  }
+
+  static void _build(String id, Map<String, dynamic> data, String url) {
     currentId = id;
     currentData = data;
+    _url = url;
+    _sentKey = null;
     controller = VideoPlayerController.networkUrl(Uri.parse(url));
     controller!.addListener(_syncPipControls);
     platform.setMethodCallHandler(_onPlatformCall);
@@ -103,6 +160,7 @@ class MiniPlayer {
       platform.invokeMethod('setPipControls', {'enabled': false, 'playing': false}).catchError((_) {});
     }
     _sentKey = null;
+    _url = null;
     pip.value = false;
     controller?.dispose();
     chewie?.dispose();
@@ -143,6 +201,7 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     MiniPlayer.pip.addListener(_onPipChanged);
+    MiniPlayer.revision.addListener(_onRevision);
     chatService = ChatService();
     final url = widget.data['hlsUrl'] ?? widget.data['videoUrl'] ?? widget.data['url'] ?? widget.data['playbackUrl'];
     if (url != null && url.toString().isNotEmpty && url.toString() != 'null') {
@@ -166,6 +225,10 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
     chatCtrl.clear();
   }
 
+  void _onRevision() {
+    if (mounted) setState(() {});
+  }
+
   void _onPipChanged() {
     if (mounted) setState(() => inPip = MiniPlayer.pip.value);
   }
@@ -184,6 +247,7 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     MiniPlayer.pip.removeListener(_onPipChanged);
+    MiniPlayer.revision.removeListener(_onRevision);
     chatService.disconnect();
     chatCtrl.dispose();
     super.dispose();
@@ -232,7 +296,27 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
                 : const Center(child: Text('No video')))
             : isLandscape
                 ? (MiniPlayer.chewie != null
-                    ? Center(child: AspectRatio(aspectRatio: 16 / 9, child: Chewie(controller: MiniPlayer.chewie!)))
+                    ? Stack(
+                        children: [
+                          Center(child: AspectRatio(aspectRatio: 16 / 9, child: Chewie(controller: MiniPlayer.chewie!))),
+                          Positioned(
+                            top: 8,
+                            left: 8,
+                            child: SafeArea(
+                              child: Container(
+                                decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)),
+                                child: LiveControlsBar(
+                                  controller: MiniPlayer.controller!,
+                                  isLive: MiniPlayer.isLiveStream,
+                                  compact: true,
+                                  onRewind: MiniPlayer.rewind,
+                                  onGoLive: MiniPlayer.goLive,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
                     : const Center(child: Text('No video')))
                 : Stack(
                     children: [
@@ -242,6 +326,13 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
                             AspectRatio(aspectRatio: 16 / 9, child: Chewie(controller: MiniPlayer.chewie!))
                           else
                             Container(height: 220, color: Colors.black, alignment: Alignment.center, child: const Text('No playback URL', style: TextStyle(color: Colors.white70))),
+                          if (MiniPlayer.controller != null)
+                            LiveControlsBar(
+                              controller: MiniPlayer.controller!,
+                              isLive: MiniPlayer.isLiveStream,
+                              onRewind: MiniPlayer.rewind,
+                              onGoLive: MiniPlayer.goLive,
+                            ),
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                             child: Row(

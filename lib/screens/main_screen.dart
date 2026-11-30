@@ -9,6 +9,7 @@ import 'messages_screen.dart';
 import 'search_screen.dart';
 import 'profile_screen.dart';
 import 'stream_screen.dart';
+import '../widgets/live_controls.dart';
 
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
@@ -38,11 +39,17 @@ class _MainScreenState extends State<MainScreen> {
     MessageService.start(api);
     PushService.attach(api);
     PushDestination.tab.addListener(_applyPushTab);
+    MiniPlayer.revision.addListener(_onPlayerRevision);
     _applyPushTab();
+  }
+
+  void _onPlayerRevision() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    MiniPlayer.revision.removeListener(_onPlayerRevision);
     PushDestination.tab.removeListener(_applyPushTab);
     MessageService.stop();
     super.dispose();
@@ -127,7 +134,7 @@ class _MiniPlayerCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 220,
+      width: 240,
       decoration: BoxDecoration(
         color: Colors.black,
         borderRadius: BorderRadius.circular(12),
@@ -176,19 +183,36 @@ class _MiniPlayerCard extends StatelessWidget {
                       () => MiniPlayer.toggleMute(),
                     ),
                     Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: onOpen,
-                        child: Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12, color: Colors.white),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: LiveControlsBar(
+                          controller: controller,
+                          isLive: MiniPlayer.isLiveStream,
+                          compact: true,
+                          onRewind: MiniPlayer.rewind,
+                          onGoLive: MiniPlayer.goLive,
                         ),
                       ),
                     ),
                     _button(Icons.close, 'Close', onClose),
                   ],
+                ),
+              ),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onOpen,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, color: Colors.white70),
+                    ),
+                  ),
                 ),
               ),
             ],

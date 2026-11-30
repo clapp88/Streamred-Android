@@ -21,6 +21,8 @@ class MainActivity: FlutterActivity() {
     private val CHANNEL = "com.streamred.app/pip"
     private val ACTION_PIP_TOGGLE = "com.streamred.app.PIP_TOGGLE"
     private val ACTION_PIP_MUTE = "com.streamred.app.PIP_MUTE"
+    private val ACTION_PIP_REWIND = "com.streamred.app.PIP_REWIND"
+    private val ACTION_PIP_LIVE = "com.streamred.app.PIP_LIVE"
     private var channel: MethodChannel? = null
     private var autoPip = false
     private var pipWidth = 16
@@ -29,6 +31,8 @@ class MainActivity: FlutterActivity() {
     private var pipPlaying = false
     private var pipShowMute = false
     private var pipMuted = false
+    private var pipShowRewind = false
+    private var pipShowLive = false
     private var lastNum = 16
     private var lastDen = 9
     private var receiverRegistered = false
@@ -38,6 +42,8 @@ class MainActivity: FlutterActivity() {
             when (intent?.action) {
                 ACTION_PIP_TOGGLE -> channel?.invokeMethod("pipAction", "toggle")
                 ACTION_PIP_MUTE -> channel?.invokeMethod("pipAction", "mute")
+                ACTION_PIP_REWIND -> channel?.invokeMethod("pipAction", "rewind")
+                ACTION_PIP_LIVE -> channel?.invokeMethod("pipAction", "live")
             }
         }
     }
@@ -65,6 +71,8 @@ class MainActivity: FlutterActivity() {
                     pipPlaying = call.argument<Boolean>("playing") ?: false
                     pipShowMute = call.argument<Boolean>("showMute") ?: false
                     pipMuted = call.argument<Boolean>("muted") ?: false
+                    pipShowRewind = call.argument<Boolean>("showRewind") ?: false
+                    pipShowLive = call.argument<Boolean>("showLive") ?: false
                     refreshPipParams()
                     result.success(null)
                 }
@@ -79,6 +87,8 @@ class MainActivity: FlutterActivity() {
         val filter = IntentFilter().apply {
             addAction(ACTION_PIP_TOGGLE)
             addAction(ACTION_PIP_MUTE)
+            addAction(ACTION_PIP_REWIND)
+            addAction(ACTION_PIP_LIVE)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(pipReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -99,36 +109,54 @@ class MainActivity: FlutterActivity() {
         super.onDestroy()
     }
 
+    private fun pipAction(requestCode: Int, action: String, iconRes: Int, label: String): RemoteAction {
+        val intent = PendingIntent.getBroadcast(
+            this,
+            requestCode,
+            Intent(action).setPackage(packageName),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return RemoteAction(Icon.createWithResource(this, iconRes), label, label, intent)
+    }
+
     private fun buildPipParams(num: Int, den: Int): PictureInPictureParams {
         val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(num, den))
         if (pipControls) {
             val label = if (pipPlaying) "Pause" else "Play"
-            val icon = Icon.createWithResource(
-                this,
-                if (pipPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+            // Each entry: display order, priority (lower is dropped last), action.
+            val entries = mutableListOf<Triple<Int, Int, RemoteAction>>()
+            if (pipShowRewind) {
+                entries.add(Triple(0, 1, pipAction(2, ACTION_PIP_REWIND, android.R.drawable.ic_media_rew, "Back 15s")))
+            }
+            entries.add(
+                Triple(
+                    1, 0,
+                    pipAction(
+                        0, ACTION_PIP_TOGGLE,
+                        if (pipPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+                        label
+                    )
+                )
             )
-            val intent = PendingIntent.getBroadcast(
-                this,
-                0,
-                Intent(ACTION_PIP_TOGGLE).setPackage(packageName),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            )
-            val actions = mutableListOf(RemoteAction(icon, label, label, intent))
+            if (pipShowLive) {
+                entries.add(Triple(2, 2, pipAction(3, ACTION_PIP_LIVE, android.R.drawable.ic_media_next, "Go Live")))
+            }
             if (pipShowMute) {
                 val muteLabel = if (pipMuted) "Unmute" else "Mute"
-                val muteIcon = Icon.createWithResource(
-                    this,
-                    if (pipMuted) android.R.drawable.ic_lock_silent_mode else android.R.drawable.ic_lock_silent_mode_off
+                entries.add(
+                    Triple(
+                        3, 3,
+                        pipAction(
+                            1, ACTION_PIP_MUTE,
+                            if (pipMuted) android.R.drawable.ic_lock_silent_mode else android.R.drawable.ic_lock_silent_mode_off,
+                            muteLabel
+                        )
+                    )
                 )
-                val muteIntent = PendingIntent.getBroadcast(
-                    this,
-                    1,
-                    Intent(ACTION_PIP_MUTE).setPackage(packageName),
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-                )
-                actions.add(RemoteAction(muteIcon, muteLabel, muteLabel, muteIntent))
             }
-            builder.setActions(actions)
+            val max = maxOf(1, maxNumPictureInPictureActions)
+            val kept = entries.sortedBy { it.second }.take(max).sortedBy { it.first }
+            builder.setActions(kept.map { it.third })
         }
         return builder.build()
     }
