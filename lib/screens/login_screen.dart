@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/api_service.dart';
-import '../services/push_service.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -66,7 +65,6 @@ class _LoginScreenState extends State<LoginScreen> {
                       : const Text('Log In')),
             ),
             const SizedBox(height: 48),
-            const PushTokenSection(),
           ],
         ),
       ),

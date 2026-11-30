@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
 import 'api_service.dart';
@@ -160,62 +159,5 @@ class PushService {
       status.value = 'Could not register this phone.';
       debugPrint('Push registration failed: $e');
     }
-  }
-}
-
-class PushTokenSection extends StatelessWidget {
-  const PushTokenSection({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('Notifications',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 8),
-        ValueListenableBuilder<String>(
-          valueListenable: PushService.status,
-          builder: (_, value, __) =>
-              Text(value, style: TextStyle(color: Colors.grey[400])),
-        ),
-        ValueListenableBuilder<String>(
-          valueListenable: PushService.linkStatus,
-          builder: (_, value, __) =>
-              Text(value, style: TextStyle(color: Colors.grey[400])),
-        ),
-        const SizedBox(height: 8),
-        ValueListenableBuilder<String?>(
-          valueListenable: PushService.token,
-          builder: (context, value, _) {
-            if (value == null || value.isEmpty) {
-              return const Text(
-                  'Allow notifications, then the device token appears here. Copy it into the chat so a test can be sent.');
-            }
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Device token',
-                    style: TextStyle(fontWeight: FontWeight.w600)),
-                const SizedBox(height: 4),
-                SelectableText(value),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    await Clipboard.setData(ClipboardData(text: value));
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Device token copied')));
-                    }
-                  },
-                  icon: const Icon(Icons.copy),
-                  label: const Text('Copy token'),
-                ),
-              ],
-            );
-          },
-        ),
-      ],
-    );
   }
 }

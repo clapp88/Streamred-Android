@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
-import '../services/push_service.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -47,8 +46,6 @@ class ProfileScreen extends StatelessWidget {
           else
             ...followed.map((c) =>
                 ListTile(title: Text(c), trailing: const Icon(Icons.check))),
-          const SizedBox(height: 32),
-          const PushTokenSection(),
           const SizedBox(height: 32),
           const Text('Legal',
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
