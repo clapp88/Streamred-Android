@@ -10,6 +10,24 @@ import 'notification_inbox.dart';
 
 const String pushChannelId = 'streamred_default';
 
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
+
+class PushDestination {
+  static final tab = ValueNotifier<int?>(null);
+
+  static void open(Map data) {
+    final type = data['type']?.toString();
+    final int? next = switch (type) {
+      'live' => 0,
+      'dm' => 2,
+      _ => null,
+    };
+    if (next == null) return;
+    appNavigatorKey.currentState?.popUntil((route) => route.isFirst);
+    tab.value = next;
+  }
+}
+
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   await Firebase.initializeApp();
@@ -25,6 +43,20 @@ class PushService {
   static final FlutterLocalNotificationsPlugin _local =
       FlutterLocalNotificationsPlugin();
   static bool _started = false;
+
+  static Future<void> _opened(RemoteMessage message) async {
+    await recordMessage(message);
+    PushDestination.open(message.data);
+  }
+
+  static void _onLocalNotificationTap(NotificationResponse response) {
+    final raw = response.payload;
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final data = jsonDecode(raw);
+      if (data is Map) PushDestination.open(data);
+    } catch (_) {}
+  }
 
   static Future<void> recordMessage(RemoteMessage message) async {
     final title =
@@ -113,8 +145,10 @@ class PushService {
         importance: Importance.high,
       );
       await _local.initialize(
-          settings: const InitializationSettings(
-              android: AndroidInitializationSettings('@mipmap/ic_launcher')));
+        settings: const InitializationSettings(
+            android: AndroidInitializationSettings('@mipmap/ic_launcher')),
+        onDidReceiveNotificationResponse: _onLocalNotificationTap,
+      );
       final android = _local.resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin>();
       await android?.createNotificationChannel(channel);
@@ -138,12 +172,13 @@ class PushService {
               priority: Priority.high,
             ),
           ),
+          payload: jsonEncode(message.data),
         );
       });
 
-      FirebaseMessaging.onMessageOpenedApp.listen(recordMessage);
+      FirebaseMessaging.onMessageOpenedApp.listen(_opened);
       final initial = await FirebaseMessaging.instance.getInitialMessage();
-      if (initial != null) await recordMessage(initial);
+      if (initial != null) await _opened(initial);
 
       FirebaseMessaging.instance.onTokenRefresh.listen((value) {
         token.value = value;

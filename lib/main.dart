@@ -25,6 +25,7 @@ class StreamRedApp extends StatelessWidget {
         builder: (context, api, _) {
           WakelockPlus.enable();
           return MaterialApp(
+            navigatorKey: appNavigatorKey,
             title: '88 Streams',
             debugShowCheckedModeBanner: false,
             theme: ThemeData(

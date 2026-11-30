@@ -26,16 +26,24 @@ class _MainScreenState extends State<MainScreen> {
     ProfileScreen()
   ];
 
+  void _applyPushTab() {
+    final next = PushDestination.tab.value;
+    if (next != null && mounted) setState(() => index = next);
+  }
+
   @override
   void initState() {
     super.initState();
     final api = context.read<ApiService>();
     MessageService.start(api);
     PushService.attach(api);
+    PushDestination.tab.addListener(_applyPushTab);
+    _applyPushTab();
   }
 
   @override
   void dispose() {
+    PushDestination.tab.removeListener(_applyPushTab);
     MessageService.stop();
     super.dispose();
   }
