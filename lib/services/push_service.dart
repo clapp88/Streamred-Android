@@ -3,12 +3,14 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'notification_inbox.dart';
 
 const String pushChannelId = 'streamred_default';
 
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   await Firebase.initializeApp();
+  await PushService.recordMessage(message);
 }
 
 class PushService {
@@ -18,10 +20,25 @@ class PushService {
       FlutterLocalNotificationsPlugin();
   static bool _started = false;
 
+  static Future<void> recordMessage(RemoteMessage message) async {
+    final title =
+        message.notification?.title ?? message.data['title']?.toString() ?? '';
+    final body =
+        message.notification?.body ?? message.data['body']?.toString() ?? '';
+    if (title.isEmpty && body.isEmpty) return;
+    await NotificationInbox.add(
+      id: message.messageId ??
+          'local-${DateTime.now().microsecondsSinceEpoch}-$title',
+      title: title,
+      body: body,
+    );
+  }
+
   static Future<void> start() async {
     if (_started) return;
     _started = true;
     status.value = 'Registering this phone...';
+    await NotificationInbox.load();
     try {
       const channel = AndroidNotificationChannel(
         pushChannelId,
@@ -40,6 +57,7 @@ class PushService {
           .requestPermission(alert: true, badge: true, sound: true);
 
       FirebaseMessaging.onMessage.listen((message) async {
+        await recordMessage(message);
         final notification = message.notification;
         if (notification == null) return;
         await _local.show(
@@ -56,6 +74,10 @@ class PushService {
           ),
         );
       });
+
+      FirebaseMessaging.onMessageOpenedApp.listen(recordMessage);
+      final initial = await FirebaseMessaging.instance.getInitialMessage();
+      if (initial != null) await recordMessage(initial);
 
       FirebaseMessaging.instance.onTokenRefresh.listen((value) {
         token.value = value;

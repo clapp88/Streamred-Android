@@ -4,7 +4,9 @@ import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
+import '../services/notification_inbox.dart';
 import 'categories_screen.dart';
+import 'notifications_screen.dart';
 import 'shorts_viewer.dart';
 import 'channel_screen.dart';
 import 'stream_screen.dart';
@@ -160,6 +162,24 @@ class _HomeScreenState extends State<HomeScreen> {
         title: Image.asset('assets/logo.jpg', height: 36),
         centerTitle: false,
         actions: [
+          ValueListenableBuilder<List<InboxItem>>(
+            valueListenable: NotificationInbox.items,
+            builder: (context, list, _) {
+              final unread = NotificationInbox.unreadCount(list);
+              return IconButton(
+                tooltip: 'Notifications',
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const NotificationsScreen()),
+                ),
+                icon: Badge(
+                  isLabelVisible: unread > 0,
+                  label: Text(unread > 99 ? '99+' : '$unread'),
+                  child: const Icon(Icons.notifications),
+                ),
+              );
+            },
+          ),
           IconButton(
             onPressed: openFlyers,
             icon: Image.network(
