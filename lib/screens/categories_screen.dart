@@ -66,6 +66,7 @@ class _CategoryBrowseScreenState extends State<CategoryBrowseScreen> {
   bool hasMore = true;
   int offset = 0;
   final int pageSize = 30;
+  final Set<String> _seen = {};
   final ScrollController _scrollController = ScrollController();
 
   @override
@@ -92,6 +93,7 @@ class _CategoryBrowseScreenState extends State<CategoryBrowseScreen> {
     if (reset) {
       offset = 0;
       hasMore = true;
+      _seen.clear();
       setState(() { loading = true; items = []; });
     } else {
       setState(() => loadingMore = true);
@@ -101,10 +103,13 @@ class _CategoryBrowseScreenState extends State<CategoryBrowseScreen> {
     final list = (result['data'] as List?) ?? [];
     final more = result['hasMore'] == true;
 
-    final valid = list.where((item) {
-      final url = item['videoUrl'] ?? item['hlsUrl'] ?? item['url'];
-      return url != null && url.toString().isNotEmpty && url.toString() != 'null';
-    }).toList();
+    final valid = <dynamic>[];
+    for (final item in list) {
+      if (item is! Map || !categoryItemIsPlayable(item)) continue;
+      final id = item['nanoId']?.toString();
+      if (id != null && id.isNotEmpty && !_seen.add(id)) continue;
+      valid.add(item);
+    }
 
     valid.shuffle(Random());
 
@@ -116,7 +121,7 @@ class _CategoryBrowseScreenState extends State<CategoryBrowseScreen> {
           items.addAll(valid);
         }
         offset += list.length;
-        hasMore = more && list.isNotEmpty;
+        hasMore = more && list.isNotEmpty && valid.isNotEmpty;
         loading = false;
         loadingMore = false;
       });

@@ -4,6 +4,25 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'push_service.dart';
 
+bool _filled(dynamic value) {
+  final text = value?.toString() ?? '';
+  return text.isNotEmpty && text != 'null';
+}
+
+/// Uploaded videos have a file URL. Embedded videos have markup or videoType 2
+/// and no file, so both count as something the player can open.
+bool categoryItemIsPlayable(Map item) {
+  if (_filled(item['videoUrl']) ||
+      _filled(item['hlsUrl']) ||
+      _filled(item['url']) ||
+      _filled(item['playbackUrl']) ||
+      _filled(item['inlineEmbedHtml'])) {
+    return true;
+  }
+  final type = item['videoType'];
+  return type == 2 || type == '2';
+}
+
 class ApiService extends ChangeNotifier {
   static const String baseUrl = 'https://88streams.st';
   String? _token;
@@ -244,56 +263,28 @@ class ApiService extends ChangeNotifier {
   }
 
   Future<List> getCategoryContent(String idOrName) async {
-    try {
-      final encoded = Uri.encodeComponent(idOrName);
-      final urls = [
-        '$baseUrl/api/categories/$encoded/browse',
-        '$baseUrl/api/videos?category=$encoded&limit=150',
-        '$baseUrl/api/streams?category=$encoded&limit=150',
-      ];
-      for (final url in urls) {
-        final res = await http.get(Uri.parse(url), headers: headers);
-        if (res.statusCode == 200) {
-          final data = jsonDecode(res.body);
-          final list = data is List ? data : (data['data'] ?? data['streams'] ?? data['videos'] ?? []);
-          if (list is List && list.isNotEmpty) return list;
-        }
-      }
-    } catch (_) {}
-    return [];
+    final page = await getCategoryContentPaged(idOrName, limit: 150);
+    return (page['data'] as List?) ?? [];
   }
 
+  /// Category pages come from /api/videos, which honors offset and includes
+  /// embedded videos. /api/categories/{name}/browse ignores offset and repeats
+  /// its first page, so it is not used here.
   Future<Map<String, dynamic>> getCategoryContentPaged(String idOrName, {int limit = 30, int offset = 0}) async {
     try {
       final encoded = Uri.encodeComponent(idOrName);
-      final urls = [
-        '$baseUrl/api/categories/$encoded/browse?limit=$limit&offset=$offset',
-        '$baseUrl/api/videos?category=$encoded&limit=$limit&offset=$offset',
-      ];
-      for (final url in urls) {
-        final res = await http.get(Uri.parse(url), headers: headers);
-        if (res.statusCode == 200) {
-          final data = jsonDecode(res.body);
-          List list = [];
-          bool hasMore = false;
-          int total = 0;
-          if (data is Map) {
-            if (data['videos'] is Map) {
-              list = data['videos']['data'] ?? [];
-              hasMore = data['videos']['hasMore'] == true;
-              total = data['videos']['total'] ?? 0;
-            } else {
-              list = data['data'] ?? data['videos'] ?? [];
-              hasMore = data['hasMore'] == true;
-              total = data['total'] ?? 0;
-            }
-          } else if (data is List) {
-            list = data;
-          }
-          if (list.isNotEmpty) {
-            return {'data': list, 'hasMore': hasMore, 'total': total};
-          }
-        }
+      final res = await http.get(
+        Uri.parse('$baseUrl/api/videos?category=$encoded&limit=$limit&offset=$offset'),
+        headers: headers,
+      );
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final list = data is List ? data : (data is Map ? (data['data'] ?? []) : []);
+        return {
+          'data': list is List ? list : [],
+          'hasMore': data is Map && data['hasMore'] == true,
+          'total': data is Map ? (data['total'] ?? 0) : 0,
+        };
       }
     } catch (_) {}
     return {'data': [], 'hasMore': false, 'total': 0};
