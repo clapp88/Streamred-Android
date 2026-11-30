@@ -79,6 +79,31 @@ Future<void> toggleEmbedPlayback(WebViewController controller) async {
   } catch (_) {}
 }
 
+Future<void> seekEmbedBy(WebViewController controller, int seconds) async {
+  try {
+    await controller.runJavaScript(_commandScript(
+        'm.currentTime = Math.max(0, Math.min(m.duration || 0, m.currentTime + ($seconds)));'));
+  } catch (_) {}
+}
+
+Future<bool?> toggleEmbedMute(WebViewController controller) async {
+  try {
+    final raw = await controller.runJavaScriptReturningResult('''
+(function() {
+  $_finder
+  var m = __srMain().main;
+  if (!m) return 'none';
+  m.muted = !m.muted;
+  return m.muted ? 'muted' : 'unmuted';
+})()
+''');
+    final text = raw.toString();
+    if (text.contains('unmuted')) return false;
+    if (text.contains('muted')) return true;
+  } catch (_) {}
+  return null;
+}
+
 class EmbedControls extends StatefulWidget {
   final WebViewController controller;
   final bool compact;

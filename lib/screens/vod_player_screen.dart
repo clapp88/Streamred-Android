@@ -47,19 +47,7 @@ class _VodPlayerScreenState extends State<VodPlayerScreen>
     WakelockPlus.enable();
     _pip.setMethodCallHandler((call) async {
       if (call.method == 'pipAction' && mounted) {
-        if (isEmbed) {
-          final wc = webController;
-          if (wc != null) await toggleEmbedPlayback(wc);
-        } else {
-          final c = controller;
-          if (c != null && c.value.isInitialized) {
-            if (c.value.isPlaying) {
-              await c.pause();
-            } else {
-              await c.play();
-            }
-          }
-        }
+        await _onPipAction(call.arguments?.toString() ?? 'toggle');
         return;
       }
       if (call.method == 'pipChanged' && mounted) {
@@ -88,12 +76,67 @@ class _VodPlayerScreenState extends State<VodPlayerScreen>
     } catch (_) {}
   }
 
-  Future<void> _setPipControls(bool? playing) async {
-    if (_pipPlaying == playing) return;
+  static const int _seekSeconds = 30;
+  bool _embedMuted = false;
+  String? _pipKey;
+
+  bool get _muted => isEmbed ? _embedMuted : (controller?.value.volume ?? 1) == 0;
+
+  Future<void> _onPipAction(String action) async {
+    final wc = webController;
+    final c = controller;
+    switch (action) {
+      case 'mute':
+        if (isEmbed) {
+          if (wc != null) {
+            final muted = await toggleEmbedMute(wc);
+            if (muted != null) _embedMuted = muted;
+          }
+        } else if (c != null && c.value.isInitialized) {
+          await c.setVolume(c.value.volume == 0 ? 1.0 : 0.0);
+        }
+        _setPipControls(_pipPlaying, force: true);
+      case 'rewind':
+      case 'forward':
+        final delta = action == 'rewind' ? -_seekSeconds : _seekSeconds;
+        if (isEmbed) {
+          if (wc != null) await seekEmbedBy(wc, delta);
+        } else if (c != null && c.value.isInitialized) {
+          final target = c.value.position + Duration(seconds: delta);
+          final max = c.value.duration;
+          await c.seekTo(target < Duration.zero
+              ? Duration.zero
+              : (target > max ? max : target));
+        }
+      default:
+        if (isEmbed) {
+          if (wc != null) await toggleEmbedPlayback(wc);
+        } else if (c != null && c.value.isInitialized) {
+          if (c.value.isPlaying) {
+            await c.pause();
+          } else {
+            await c.play();
+          }
+        }
+    }
+  }
+
+  Future<void> _setPipControls(bool? playing, {bool force = false}) async {
+    final key = '$playing|$_muted';
+    if (!force && _pipKey == key) return;
+    _pipKey = key;
     _pipPlaying = playing;
     try {
-      await _pip.invokeMethod('setPipControls',
-          {'enabled': playing != null, 'playing': playing == true});
+      await _pip.invokeMethod('setPipControls', {
+        'enabled': playing != null,
+        'playing': playing == true,
+        'showMute': true,
+        'muted': _muted,
+        'showRewind': true,
+        'rewindSeconds': _seekSeconds,
+        'showForward': true,
+        'forwardSeconds': _seekSeconds,
+      });
     } catch (_) {}
   }
 

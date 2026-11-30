@@ -122,6 +122,7 @@ class MiniPlayer {
       'showMute': true,
       'muted': v.volume == 0,
       'showRewind': true,
+      'rewindSeconds': kRewindSeconds,
       'showLive': behind,
     }).catchError((_) {});
   }
