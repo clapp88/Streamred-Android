@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../services/api_service.dart';
 import 'vod_player_screen.dart';
+import '../widgets/user_avatar.dart';
+import '../widgets/follow_action.dart';
 
 class ChannelScreen extends StatefulWidget {
   final String name;
@@ -14,6 +16,7 @@ class ChannelScreen extends StatefulWidget {
 
 class _ChannelScreenState extends State<ChannelScreen> {
   List videos = [];
+  String? avatar;
   bool loading = true;
   String? error;
 
@@ -28,6 +31,10 @@ class _ChannelScreenState extends State<ChannelScreen> {
     try {
       // Preferred: look up channel by username
       final channel = await api.getChannelByUsername(widget.name);
+      if (channel != null && channel['isFollowing'] is bool) {
+        api.applyFollowState(widget.name, channel['isFollowing'] == true);
+      }
+      final avatarUrl = UserAvatar.urlFromMap(channel);
       final nanoId = channel?['nanoId']?.toString();
 
       List vids = [];
@@ -47,6 +54,7 @@ class _ChannelScreenState extends State<ChannelScreen> {
 
       if (mounted) {
         setState(() {
+          avatar = avatarUrl;
           videos = vids;
           loading = false;
         });
@@ -78,12 +86,12 @@ class _ChannelScreenState extends State<ChannelScreen> {
                       padding: const EdgeInsets.all(24),
                       child: Column(
                         children: [
-                          const CircleAvatar(radius: 48, child: Icon(Icons.person, size: 48)),
+                          UserAvatar(url: avatar, name: widget.name, radius: 48),
                           const SizedBox(height: 16),
                           Text(widget.name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
                           const SizedBox(height: 16),
                           ElevatedButton(
-                            onPressed: () => api.toggleFollow(widget.name),
+                            onPressed: () => followChannel(context, api, widget.name),
                             child: Text(following ? 'Following' : 'Follow'),
                           ),
                         ],

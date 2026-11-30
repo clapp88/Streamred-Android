@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/api_service.dart';
 import '../services/message_service.dart';
+import '../widgets/user_avatar.dart';
 
 class ComposeMessageScreen extends StatefulWidget {
   const ComposeMessageScreen({super.key, this.recipientUsername});
@@ -125,16 +126,7 @@ class _ComposeMessageScreenState extends State<ComposeMessageScreen> {
                   for (final u in suggestions)
                     ListTile(
                       dense: true,
-                      leading: CircleAvatar(
-                        radius: 14,
-                        backgroundImage: dmAvatarUrl(u.avatar) != null
-                            ? NetworkImage(dmAvatarUrl(u.avatar)!)
-                            : null,
-                        child: dmAvatarUrl(u.avatar) == null
-                            ? Text(u.username[0].toUpperCase(),
-                                style: const TextStyle(fontSize: 12))
-                            : null,
-                      ),
+                      leading: UserAvatar(url: u.avatar, name: u.username, radius: 14),
                       title: Text(u.username),
                       onTap: () => _pick(u),
                     ),

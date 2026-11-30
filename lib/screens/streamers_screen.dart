@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import '../services/api_service.dart';
 import 'channel_screen.dart';
+import '../widgets/user_avatar.dart';
 
 class StreamersScreen extends StatefulWidget {
   const StreamersScreen({super.key});
@@ -42,15 +42,10 @@ class _StreamersScreenState extends State<StreamersScreen> {
               itemBuilder: (_, i) {
                 final c = channels[i];
                 final name = c['channelName'] ?? c['username'] ?? c['name'] ?? 'Streamer';
-                final avatar = c['avatar'] ?? c['channelAvatar'];
-                final avatarUrl = avatar != null ? (avatar.toString().startsWith('http') ? avatar : 'https://88streams.st$avatar') : null;
                 final isLive = c['isLive'] == true;
 
                 return ListTile(
-                  leading: CircleAvatar(
-                    backgroundImage: avatarUrl != null ? CachedNetworkImageProvider(avatarUrl) : null,
-                    child: avatarUrl == null ? const Icon(Icons.person) : null,
-                  ),
+                  leading: UserAvatar.fromMap(c is Map ? c : null, name: name.toString(), radius: 20),
                   title: Text(name),
                   trailing: isLive ? const Chip(label: Text('LIVE', style: TextStyle(fontSize: 10)), backgroundColor: Colors.red, visualDensity: VisualDensity.compact) : null,
                   onTap: () {

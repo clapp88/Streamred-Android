@@ -10,6 +10,7 @@ import 'notifications_screen.dart';
 import 'shorts_viewer.dart';
 import 'channel_screen.dart';
 import 'stream_screen.dart';
+import '../widgets/user_avatar.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -395,12 +396,10 @@ class _HeroCard extends StatelessWidget {
                 children: [
                   GestureDetector(
                     onTap: onChannel,
-                    child: CircleAvatar(
+                    child: UserAvatar.fromMap(
+                      data,
+                      name: (data['channelName'] ?? data['channelUsername'] ?? data['username'])?.toString(),
                       radius: 20,
-                      backgroundImage: data['avatar'] != null || data['channelAvatar'] != null
-                          ? NetworkImage('https://88streams.st${data['avatar'] ?? data['channelAvatar']}')
-                          : null,
-                      child: (data['avatar'] == null && data['channelAvatar'] == null) ? const Icon(Icons.person, size: 20) : null,
                     ),
                   ),
                   const SizedBox(width: 10),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import 'package:chewie/chewie.dart';
+import '../widgets/user_avatar.dart';
 
 class ShortsViewer extends StatefulWidget {
   final List shorts;
@@ -117,7 +118,13 @@ class _ShortsViewerState extends State<ShortsViewer> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(short['channelName'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                      Row(
+                        children: [
+                          UserAvatar.fromMap(short is Map ? short : null, name: short['channelName']?.toString(), radius: 14),
+                          const SizedBox(width: 8),
+                          Flexible(child: Text(short['channelName'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
+                        ],
+                      ),
                       const SizedBox(height: 4),
                       Text(short['title'] ?? '', maxLines: 2, style: const TextStyle(fontSize: 14)),
                     ],

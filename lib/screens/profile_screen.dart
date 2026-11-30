@@ -2,9 +2,36 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
+import '../widgets/user_avatar.dart';
+import 'channel_screen.dart';
 
-class ProfileScreen extends StatelessWidget {
+class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
+
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  String? _avatar;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadAvatar());
+  }
+
+  Future<void> _loadAvatar() async {
+    final api = context.read<ApiService>();
+    var url = UserAvatar.urlFromMap(api.user);
+    if (url == null) {
+      final name = (api.user?['username'] ?? api.user?['name'])?.toString();
+      if (name != null && name.isNotEmpty) {
+        url = UserAvatar.urlFromMap(await api.getChannelByUsername(name));
+      }
+    }
+    if (mounted && url != null) setState(() => _avatar = url);
+  }
 
   Future<void> _openUrl(String url) async {
     final uri = Uri.parse(url);
@@ -24,9 +51,11 @@ class ProfileScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Center(
-              child: CircleAvatar(
-                  radius: 48, child: Icon(Icons.person, size: 48))),
+          Center(
+              child: UserAvatar(
+                  url: _avatar ?? UserAvatar.urlFromMap(user),
+                  name: (user?['username'] ?? user?['name'])?.toString(),
+                  radius: 48)),
           const SizedBox(height: 12),
           Center(
               child: Text(user?['username'] ?? user?['name'] ?? 'User',
@@ -44,8 +73,13 @@ class ProfileScreen extends StatelessWidget {
             const Text('You are not following anyone yet',
                 style: TextStyle(color: Colors.grey))
           else
-            ...followed.map((c) =>
-                ListTile(title: Text(c), trailing: const Icon(Icons.check))),
+            ...followed.map((c) => ListTile(
+                  leading: UserAvatar(name: c, radius: 18),
+                  title: Text(c),
+                  trailing: const Icon(Icons.check),
+                  onTap: () => Navigator.push(context,
+                      MaterialPageRoute(builder: (_) => ChannelScreen(name: c))),
+                )),
           const SizedBox(height: 32),
           const Text('Legal',
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),

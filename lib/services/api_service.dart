@@ -20,7 +20,7 @@ class ApiService extends ChangeNotifier {
     followed.addAll(saved);
     if (isLoggedIn) {
       await fetchMe();
-      await syncFollows();
+      syncFollows();
     }
     notifyListeners();
   }
@@ -31,23 +31,84 @@ class ApiService extends ChangeNotifier {
     await prefs.setString('auth_token', token);
     await fetchMe();
     notifyListeners();
+    syncFollows();
   }
 
   Future<void> logout() async {
     await PushService.unregisterFromServer(this);
     _token = null;
     user = null;
+    followed.clear();
+    _channelRefs.clear();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('auth_token');
+    await prefs.remove('followed');
     notifyListeners();
   }
 
-  Future<void> toggleFollow(String channel) async {
-    if (followed.contains(channel)) followed.remove(channel);
-    else followed.add(channel);
+  final Map<String, String> _channelRefs = {};
+
+  Future<void> _saveFollowed() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList('followed', followed.toList());
+  }
+
+  Future<String?> _followRef(String channel) async {
+    final cached = _channelRefs[channel];
+    if (cached != null) return cached;
+    final info = await getChannelByUsername(channel);
+    if (info == null) return null;
+    final ref = (info['nanoId'] ?? info['id'])?.toString();
+    if (ref != null && ref.isNotEmpty) _channelRefs[channel] = ref;
+    if (info['isFollowing'] is bool) {
+      applyFollowState(channel, info['isFollowing'] == true);
+    }
+    return ref;
+  }
+
+  void applyFollowState(String channel, bool isFollowing) {
+    final changed = isFollowing ? followed.add(channel) : followed.remove(channel);
+    if (changed) {
+      _saveFollowed();
+      notifyListeners();
+    }
+  }
+
+  /// Follows or unfollows a channel. Returns false when the server rejected
+  /// the change, in which case the local state is rolled back.
+  Future<bool> toggleFollow(String channel) async {
+    final wasFollowing = followed.contains(channel);
+    if (wasFollowing) {
+      followed.remove(channel);
+    } else {
+      followed.add(channel);
+    }
+    await _saveFollowed();
     notifyListeners();
+    if (!isLoggedIn) return true;
+
+    var ok = false;
+    try {
+      final ref = await _followRef(channel);
+      if (ref != null) {
+        final uri = Uri.parse('$baseUrl/api/channels/$ref/follow');
+        final res = wasFollowing
+            ? await http.delete(uri, headers: headers)
+            : await http.post(uri, headers: headers);
+        ok = res.statusCode >= 200 && res.statusCode < 300;
+      }
+    } catch (_) {}
+
+    if (!ok) {
+      if (wasFollowing) {
+        followed.add(channel);
+      } else {
+        followed.remove(channel);
+      }
+      await _saveFollowed();
+      notifyListeners();
+    }
+    return ok;
   }
 
   bool isFollowing(String channel) => followed.contains(channel);
@@ -241,19 +302,26 @@ class ApiService extends ChangeNotifier {
   Future<void> syncFollows() async {
     if (!isLoggedIn) return;
     try {
-      final res = await http.get(Uri.parse('$baseUrl/api/users/me/following'), headers: headers);
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        final list = data is List ? data : (data['data'] ?? []);
-        followed.clear();
-        for (final item in list) {
-          final name = item['channelName'] ?? item['username'] ?? item['name'];
-          if (name != null) followed.add(name.toString());
-        }
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setStringList('followed', followed.toList());
-        notifyListeners();
+      final res = await http
+          .get(Uri.parse('$baseUrl/api/channels?limit=2000'), headers: headers)
+          .timeout(const Duration(seconds: 30));
+      if (res.statusCode != 200) return;
+      final data = jsonDecode(res.body);
+      final list = data is List ? data : (data['data'] ?? []);
+      final server = <String>{};
+      for (final item in list) {
+        if (item is! Map) continue;
+        final name = (item['username'] ?? item['name'])?.toString();
+        if (name == null || name.isEmpty) continue;
+        final ref = (item['nanoId'] ?? item['id'])?.toString();
+        if (ref != null && ref.isNotEmpty) _channelRefs[name] = ref;
+        if (item['isFollowingChannel'] == true) server.add(name);
       }
+      followed
+        ..clear()
+        ..addAll(server);
+      await _saveFollowed();
+      notifyListeners();
     } catch (_) {}
   }
 

@@ -6,6 +6,8 @@ import 'package:video_player/video_player.dart';
 import 'package:chewie/chewie.dart';
 import '../services/api_service.dart';
 import '../services/chat_service.dart';
+import '../widgets/user_avatar.dart';
+import '../widgets/follow_action.dart';
 
 class MiniPlayer {
   static const platform = MethodChannel('com.streamred.app/pip');
@@ -169,13 +171,7 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
                               children: [
                                 GestureDetector(
                                   onTap: () {},
-                                  child: CircleAvatar(
-                                    radius: 18,
-                                    backgroundImage: widget.data['avatar'] != null || widget.data['channelAvatar'] != null
-                                        ? NetworkImage('https://88streams.st${widget.data['avatar'] ?? widget.data['channelAvatar']}')
-                                        : null,
-                                    child: (widget.data['avatar'] == null && widget.data['channelAvatar'] == null) ? const Icon(Icons.person, size: 18) : null,
-                                  ),
+                                  child: UserAvatar.fromMap(widget.data, name: channel, radius: 18),
                                 ),
                                 const SizedBox(width: 10),
                                 Expanded(child: Text(channel, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500))),
@@ -190,7 +186,7 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
                                     return const SizedBox.shrink();
                                   },
                                 ),
-                                OutlinedButton(onPressed: () => api.toggleFollow(channel), child: Text(following ? 'Following' : 'Follow')),
+                                OutlinedButton(onPressed: () => followChannel(context, api, channel), child: Text(following ? 'Following' : 'Follow')),
                               ],
                             ),
                           ),

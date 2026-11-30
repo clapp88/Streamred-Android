@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:signalr_netcore/signalr_client.dart';
 
 import 'api_service.dart';
+import '../widgets/user_avatar.dart';
 
 class DmException implements Exception {
   DmException(this.message);
@@ -22,8 +23,7 @@ String? _asString(dynamic v) {
 }
 
 String? dmAvatarUrl(String? avatar) {
-  if (avatar == null || avatar.isEmpty) return null;
-  return avatar.startsWith('http') ? avatar : '${ApiService.baseUrl}$avatar';
+  return UserAvatar.resolve(avatar);
 }
 
 String dmTimeLabel(DateTime? t) {

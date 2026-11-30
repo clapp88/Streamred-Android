@@ -4,6 +4,7 @@ import '../services/api_service.dart';
 import '../services/message_service.dart';
 import 'compose_message_screen.dart';
 import 'message_thread_screen.dart';
+import '../widgets/user_avatar.dart';
 
 class MessagesScreen extends StatefulWidget {
   const MessagesScreen({super.key});
@@ -71,16 +72,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
   }
 
   Widget _avatar(DmThread t) {
-    final url = dmAvatarUrl(t.counterpartAvatar);
-    return CircleAvatar(
-      radius: 22,
-      backgroundImage: url != null ? NetworkImage(url) : null,
-      child: url == null
-          ? Text(t.counterpartUsername.isEmpty
-              ? '?'
-              : t.counterpartUsername[0].toUpperCase())
-          : null,
-    );
+    return UserAvatar(url: t.counterpartAvatar, name: t.counterpartUsername, radius: 22);
   }
 
   Widget _body() {
