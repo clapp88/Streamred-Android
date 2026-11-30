@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 const String _finder = r'''
@@ -16,12 +15,24 @@ function __srVideos(doc, out) {
   } catch (e) {}
   return out;
 }
+function __srArea(v) {
+  try { var r = v.getBoundingClientRect(); return Math.max(0, r.width) * Math.max(0, r.height); } catch (e) { return 0; }
+}
 function __srMain() {
   var all = __srVideos(document, []);
-  var main = null;
+  var timed = [];
+  var maxDur = 0;
   for (var i = 0; i < all.length; i++) {
     var d = all[i].duration;
-    if (isFinite(d) && d > 0 && (!main || d > main.duration)) main = all[i];
+    if (isFinite(d) && d > 0) { timed.push(all[i]); if (d > maxDur) maxDur = d; }
+  }
+  var main = null;
+  var best = -1;
+  for (var k = 0; k < timed.length; k++) {
+    var v = timed[k];
+    if (v.duration < maxDur * 0.5) continue;
+    var score = __srArea(v) + ((v.currentSrc || v.src) ? 1 : 0) + (v.paused ? 0 : 0.5);
+    if (score > best) { best = score; main = v; }
   }
   return { main: main, all: all };
 }
@@ -36,13 +47,10 @@ const String _statusScript = '''
   var ad = false;
   for (var i = 0; i < r.all.length; i++) {
     var v = r.all[i];
-    if (v !== m && !v.paused && v.readyState > 0 && v.offsetWidth > 0) ad = true;
+    if (v !== m && m.paused && !v.paused && v.readyState > 0 && __srArea(v) > 0) ad = true;
   }
   try {
-    if (document.querySelector('.ad-showing, .ytp-ad-player-overlay, .ytp-ad-text, .videoAdUi, .ima-ad-container')) {
-      var c = document.querySelector('.ima-ad-container');
-      if (!c || c.offsetHeight > 0) ad = true;
-    }
+    if (document.querySelector('.ad-showing, .ytp-ad-player-overlay')) ad = true;
   } catch (e) {}
   return JSON.stringify({
     ok: true,
@@ -65,6 +73,12 @@ String _commandScript(String body) => '''
 })()
 ''';
 
+Future<void> toggleEmbedPlayback(WebViewController controller) async {
+  try {
+    await controller.runJavaScript(_commandScript('if (m.paused) { m.play(); } else { m.pause(); }'));
+  } catch (_) {}
+}
+
 class EmbedControls extends StatefulWidget {
   final WebViewController controller;
   final bool compact;
@@ -75,9 +89,7 @@ class EmbedControls extends StatefulWidget {
   State<EmbedControls> createState() => _EmbedControlsState();
 }
 
-class _EmbedControlsState extends State<EmbedControls> with WidgetsBindingObserver {
-  static const _channel = MethodChannel('com.streamred.app/pip');
-  double _nativeInset = 0;
+class _EmbedControlsState extends State<EmbedControls> {
   bool? _reportedPlaying;
   Timer? _poll;
   bool _busy = false;
@@ -94,28 +106,13 @@ class _EmbedControlsState extends State<EmbedControls> with WidgetsBindingObserv
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _loadInset();
     _poll = Timer.periodic(const Duration(milliseconds: 600), (_) => _refresh());
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
     super.dispose();
-  }
-
-  @override
-  void didChangeMetrics() {
-    _loadInset();
-  }
-
-  Future<void> _loadInset() async {
-    try {
-      final v = await _channel.invokeMethod<double>('getBottomOverlap');
-      if (mounted && v != null && v != _nativeInset) setState(() => _nativeInset = v);
-    } catch (_) {}
   }
 
   void _reportPlaying(bool? playing) {
@@ -211,14 +208,12 @@ class _EmbedControlsState extends State<EmbedControls> with WidgetsBindingObserv
     if (!_available || _ad || _dur <= 0) return const SizedBox.shrink();
 
     final current = (_dragging ? _dragValue : _pos).clamp(0, _dur).toDouble();
-    final viewInset = MediaQuery.viewPaddingOf(context).bottom;
-    final bottomInset = viewInset > _nativeInset ? viewInset : _nativeInset;
 
     return Container(
       color: Colors.black,
       padding: EdgeInsets.fromLTRB(8, 0, 8, widget.compact ? 0 : 6),
       child: Padding(
-        padding: EdgeInsets.only(bottom: bottomInset),
+        padding: const EdgeInsets.only(bottom: 4),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

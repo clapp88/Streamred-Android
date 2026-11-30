@@ -17,7 +17,8 @@ class VodPlayerScreen extends StatefulWidget {
   State<VodPlayerScreen> createState() => _VodPlayerScreenState();
 }
 
-class _VodPlayerScreenState extends State<VodPlayerScreen> {
+class _VodPlayerScreenState extends State<VodPlayerScreen>
+    with WidgetsBindingObserver {
   static const _pip = MethodChannel('com.streamred.app/pip');
   bool inPip = false;
   bool _autoPipOn = false;
@@ -34,13 +35,33 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
   Timer? hintTimer;
   String? _fullUrl;
   String? _embedUrl;
+  double _bottomInset = 0;
+  bool? _pipPlaying;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _loadInset();
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     WakelockPlus.enable();
     _pip.setMethodCallHandler((call) async {
+      if (call.method == 'pipAction' && mounted) {
+        if (isEmbed) {
+          final wc = webController;
+          if (wc != null) await toggleEmbedPlayback(wc);
+        } else {
+          final c = controller;
+          if (c != null && c.value.isInitialized) {
+            if (c.value.isPlaying) {
+              await c.pause();
+            } else {
+              await c.play();
+            }
+          }
+        }
+        return;
+      }
       if (call.method == 'pipChanged' && mounted) {
         final entered = call.arguments == true;
         setState(() {
@@ -53,8 +74,33 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
     _init();
   }
 
+  @override
+  void didChangeMetrics() {
+    _loadInset();
+  }
+
+  Future<void> _loadInset() async {
+    try {
+      final v = await _pip.invokeMethod<double>('getBottomOverlap');
+      if (mounted && v != null && v != _bottomInset) {
+        setState(() => _bottomInset = v);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _setPipControls(bool? playing) async {
+    if (_pipPlaying == playing) return;
+    _pipPlaying = playing;
+    try {
+      await _pip.invokeMethod('setPipControls',
+          {'enabled': playing != null, 'playing': playing == true});
+    } catch (_) {}
+  }
+
   String? _extractEmbedSrc(String html) {
-    final match = RegExp(r'''src\s*=\s*["']([^"']+)["']''', caseSensitive: false).firstMatch(html);
+    final match =
+        RegExp(r'''src\s*=\s*["']([^"']+)["']''', caseSensitive: false)
+            .firstMatch(html);
     return match?.group(1);
   }
 
@@ -94,12 +140,17 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
       }
     }
 
-    final url = data['videoUrl'] ?? data['url'] ?? data['hlsUrl'] ?? data['playbackUrl'];
+    final url = data['videoUrl'] ??
+        data['url'] ??
+        data['hlsUrl'] ??
+        data['playbackUrl'];
     if (url == null || url.toString().isEmpty || url.toString() == 'null') {
       setState(() => failed = true);
       return;
     }
-    final full = url.toString().startsWith('http') ? url.toString() : 'https://88streams.st$url';
+    final full = url.toString().startsWith('http')
+        ? url.toString()
+        : 'https://88streams.st$url';
     _fullUrl = full;
     final c = VideoPlayerController.networkUrl(Uri.parse(full));
     controller = c;
@@ -136,7 +187,8 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
       ..loadRequest(Uri.parse(_embedUrl!));
 
     if (controller.platform is AndroidWebViewController) {
-      (controller.platform as AndroidWebViewController).setMediaPlaybackRequiresUserGesture(false);
+      (controller.platform as AndroidWebViewController)
+          .setMediaPlaybackRequiresUserGesture(false);
     }
 
     webController = controller;
@@ -171,6 +223,7 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
   void _onTick() {
     final playing = controller?.value.isPlaying == true;
     if (playing != _autoPipOn) _syncAutoPip(playing);
+    if (controller?.value.isInitialized == true) _setPipControls(playing);
     if (mounted && !dragging) setState(() {});
   }
 
@@ -185,7 +238,8 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
   Future<void> _syncAutoPip(bool enabled) async {
     _autoPipOn = enabled;
     try {
-      await _pip.invokeMethod('setAutoPip', {'enabled': enabled, ..._pipSize()});
+      await _pip
+          .invokeMethod('setAutoPip', {'enabled': enabled, ..._pipSize()});
     } catch (_) {}
   }
 
@@ -243,7 +297,8 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
 
   void _flashHint(Duration delta) {
     final secs = delta.inSeconds.abs();
-    final label = secs >= 60 && secs % 60 == 0 ? '${secs ~/ 60} min' : '$secs sec';
+    final label =
+        secs >= 60 && secs % 60 == 0 ? '${secs ~/ 60} min' : '$secs sec';
     setState(() => skipHint = '${delta.isNegative ? '-' : '+'}$label');
     hintTimer?.cancel();
     hintTimer = Timer(const Duration(milliseconds: 700), () {
@@ -252,9 +307,11 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
   }
 
   Future<void> _toggleFullscreen() async {
-    final landscape = MediaQuery.of(context).orientation == Orientation.landscape;
+    final landscape =
+        MediaQuery.of(context).orientation == Orientation.landscape;
     if (landscape) {
-      await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+      await SystemChrome.setPreferredOrientations(
+          [DeviceOrientation.portraitUp]);
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       await Future.delayed(const Duration(milliseconds: 300));
       await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
@@ -273,8 +330,11 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
   void dispose() {
     hideTimer?.cancel();
     hintTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _pip.setMethodCallHandler(null);
     _pip.invokeMethod('setAutoPip', {'enabled': false}).catchError((_) {});
+    _pip.invokeMethod('setPipControls',
+        {'enabled': false, 'playing': false}).catchError((_) {});
     controller?.removeListener(_onTick);
     controller?.dispose();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -302,7 +362,11 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
       onTap: () => _skip(delta),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        child: Text(label, style: TextStyle(color: Colors.white, fontSize: size * 0.6, fontWeight: FontWeight.w600)),
+        child: Text(label,
+            style: TextStyle(
+                color: Colors.white,
+                fontSize: size * 0.6,
+                fontWeight: FontWeight.w600)),
       ),
     );
   }
@@ -312,8 +376,11 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
     final total = c.value.duration;
     final position = c.value.position > total ? total : c.value.position;
     final maxMs = total.inMilliseconds.toDouble();
-    final current = dragging ? dragValue : position.inMilliseconds.toDouble().clamp(0, maxMs > 0 ? maxMs : 1);
-    final landscape = MediaQuery.of(context).orientation == Orientation.landscape;
+    final current = dragging
+        ? dragValue
+        : position.inMilliseconds.toDouble().clamp(0, maxMs > 0 ? maxMs : 1);
+    final landscape =
+        MediaQuery.of(context).orientation == Orientation.landscape;
 
     return Container(
       decoration: const BoxDecoration(
@@ -331,7 +398,8 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
           children: [
             Row(
               children: [
-                Text(_fmt(Duration(milliseconds: current.toInt())), style: const TextStyle(color: Colors.white, fontSize: 12)),
+                Text(_fmt(Duration(milliseconds: current.toInt())),
+                    style: const TextStyle(color: Colors.white, fontSize: 12)),
                 Expanded(
                   child: SliderTheme(
                     data: SliderTheme.of(context).copyWith(
@@ -339,7 +407,8 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
                       activeTrackColor: Colors.red,
                       inactiveTrackColor: Colors.white24,
                       thumbColor: Colors.red,
-                      overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+                      overlayShape:
+                          const RoundSliderOverlayShape(overlayRadius: 14),
                     ),
                     child: Slider(
                       min: 0,
@@ -361,16 +430,20 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
                     ),
                   ),
                 ),
-                Text(_fmt(total), style: const TextStyle(color: Colors.white, fontSize: 12)),
+                Text(_fmt(total),
+                    style: const TextStyle(color: Colors.white, fontSize: 12)),
                 IconButton(
                   visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.picture_in_picture_alt, color: Colors.white),
+                  icon: const Icon(Icons.picture_in_picture_alt,
+                      color: Colors.white),
                   tooltip: 'Pop out',
                   onPressed: _enterPip,
                 ),
                 IconButton(
                   visualDensity: VisualDensity.compact,
-                  icon: Icon(landscape ? Icons.fullscreen_exit : Icons.fullscreen, color: Colors.white),
+                  icon: Icon(
+                      landscape ? Icons.fullscreen_exit : Icons.fullscreen,
+                      color: Colors.white),
                   onPressed: _toggleFullscreen,
                 ),
               ],
@@ -386,7 +459,9 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
                   IconButton(
                     iconSize: 44,
                     icon: Icon(
-                      c.value.isPlaying ? Icons.pause_circle_filled : Icons.play_circle_filled,
+                      c.value.isPlaying
+                          ? Icons.pause_circle_filled
+                          : Icons.play_circle_filled,
                       color: Colors.white,
                     ),
                     onPressed: _togglePlay,
@@ -405,7 +480,8 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final landscape = MediaQuery.of(context).orientation == Orientation.landscape;
+    final landscape =
+        MediaQuery.of(context).orientation == Orientation.landscape;
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -434,7 +510,8 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Icon(Icons.error_outline, color: Colors.white70, size: 64),
+                    const Icon(Icons.error_outline,
+                        color: Colors.white70, size: 64),
                     const SizedBox(height: 16),
                     const Text(
                       'This video could not be loaded',
@@ -464,16 +541,25 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
               ),
             )
           : isEmbed && webController != null
-              ? Column(
-                  children: [
-                    Expanded(child: WebViewWidget(controller: webController!)),
-                    if (!inPip) EmbedControls(
-                      controller: webController!,
-                      compact: landscape,
-                      onPlayingChanged: (playing) => _syncAutoPip(playing != false),
-                    ),
-                  ],
-                )
+              ? Padding(
+                  padding: EdgeInsets.only(bottom: inPip ? 0 : _bottomInset),
+                  child: Column(
+                    children: [
+                      Expanded(
+                          child: WebViewWidget(controller: webController!)),
+                      Offstage(
+                        offstage: inPip,
+                        child: EmbedControls(
+                          controller: webController!,
+                          compact: landscape,
+                          onPlayingChanged: (playing) {
+                            _syncAutoPip(playing != false);
+                            _setPipControls(playing);
+                          },
+                        ),
+                      ),
+                    ],
+                  ))
               : !initialized
                   ? const Center(child: CircularProgressIndicator())
                   : LayoutBuilder(
@@ -496,17 +582,30 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
                                 ),
                               ),
                               if (controller!.value.isBuffering)
-                                const Center(child: CircularProgressIndicator()),
+                                const Center(
+                                    child: CircularProgressIndicator()),
                               if (skipHint != null && !inPip)
                                 Center(
                                   child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                                    decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)),
-                                    child: Text(skipHint!, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 16, vertical: 8),
+                                    decoration: BoxDecoration(
+                                        color: Colors.black54,
+                                        borderRadius:
+                                            BorderRadius.circular(20)),
+                                    child: Text(skipHint!,
+                                        style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.bold)),
                                   ),
                                 ),
                               if (showControls && !inPip)
-                                Positioned(left: 0, right: 0, bottom: 0, child: _controls()),
+                                Positioned(
+                                    left: 0,
+                                    right: 0,
+                                    bottom: 0,
+                                    child: _controls()),
                             ],
                           ),
                         );
