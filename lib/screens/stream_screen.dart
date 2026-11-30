@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
@@ -18,6 +20,8 @@ class MiniPlayer {
   static ChewieController? chewie;
   static bool isVisible = false;
   static final ValueNotifier<bool> pip = ValueNotifier(false);
+  static final ValueNotifier<bool> ended = ValueNotifier(false);
+  static Timer? _liveWatch;
   static String? _sentKey;
   static String? _url;
   static final ValueNotifier<int> revision = ValueNotifier(0);
@@ -43,8 +47,46 @@ class MiniPlayer {
     if (c.value.isPlaying) {
       await c.pause();
     } else {
-      await c.play();
+      await _playFromHere(c);
     }
+  }
+
+  static Future<void> _playFromHere(VideoPlayerController c) async {
+    final v = c.value;
+    final atEnd = !isLiveStream && v.duration > Duration.zero && v.position >= v.duration;
+    if (atEnd) await c.seekTo(Duration.zero);
+    await c.play();
+  }
+
+  static void _startLiveWatch(String id) {
+    _liveWatch?.cancel();
+    _liveWatch = Timer.periodic(const Duration(seconds: 20), (_) => _checkLiveStatus(id));
+  }
+
+  static Future<void> _checkLiveStatus(String id) async {
+    if (currentId != id || ended.value) {
+      _liveWatch?.cancel();
+      return;
+    }
+    try {
+      final res = await http
+          .get(Uri.parse('${ApiService.baseUrl}/api/streams/$id'))
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode == 404) {
+        _markEnded();
+      } else if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map && data['isLive'] == false) _markEnded();
+      }
+    } catch (_) {}
+  }
+
+  static void _markEnded() {
+    _liveWatch?.cancel();
+    _liveWatch = null;
+    ended.value = true;
+    controller?.pause();
+    revision.value++;
   }
 
   static Future<void> toggleMute() async {
@@ -130,6 +172,7 @@ class MiniPlayer {
   static void start(String id, Map<String, dynamic> data, String url) {
     stop();
     _build(id, data, url);
+    if (isLiveStream) _startLiveWatch(id);
   }
 
   static void _build(String id, Map<String, dynamic> data, String url) {
@@ -155,6 +198,9 @@ class MiniPlayer {
   }
 
   static void stop() {
+    _liveWatch?.cancel();
+    _liveWatch = null;
+    ended.value = false;
     if (controller != null) {
       controller!.removeListener(_syncPipControls);
       platform.setMethodCallHandler(null);
@@ -327,6 +373,19 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
                             AspectRatio(aspectRatio: 16 / 9, child: Chewie(controller: MiniPlayer.chewie!))
                           else
                             Container(height: 220, color: Colors.black, alignment: Alignment.center, child: const Text('No playback URL', style: TextStyle(color: Colors.white70))),
+                          ValueListenableBuilder<bool>(
+                            valueListenable: MiniPlayer.ended,
+                            builder: (_, isEnded, __) => isEnded
+                                ? Container(
+                                    width: double.infinity,
+                                    color: Colors.grey[900],
+                                    padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+                                    child: const Text('This stream has ended.',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(color: Colors.white70)),
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
                           if (MiniPlayer.controller != null)
                             LiveControlsBar(
                               controller: MiniPlayer.controller!,

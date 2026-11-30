@@ -115,6 +115,7 @@ class _VodPlayerScreenState extends State<VodPlayerScreen>
           if (c.value.isPlaying) {
             await c.pause();
           } else {
+            if (c.value.position >= c.value.duration) await c.seekTo(Duration.zero);
             await c.play();
           }
         }

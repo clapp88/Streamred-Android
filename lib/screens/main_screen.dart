@@ -61,7 +61,7 @@ class _MainScreenState extends State<MainScreen> {
       body: Stack(
         children: [
           screens[index],
-          if (MiniPlayer.isVisible && MiniPlayer.controller != null)
+          if (MiniPlayer.isVisible && MiniPlayer.controller != null && !MiniPlayer.ended.value)
             Positioned(
               right: 12,
               bottom: 80,
