@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:streamred_android/widgets/live_controls.dart';
 import 'package:video_player/video_player.dart';
@@ -7,6 +8,7 @@ VideoPlayerValue _value({required int durationSec, required int positionSec, boo
     duration: Duration(seconds: durationSec),
     position: Duration(seconds: positionSec),
     size: initialized ? const Size(1280, 720) : Size.zero,
+    isInitialized: initialized,
   );
 }
 
