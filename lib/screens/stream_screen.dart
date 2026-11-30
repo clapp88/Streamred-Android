@@ -16,11 +16,63 @@ class MiniPlayer {
   static VideoPlayerController? controller;
   static ChewieController? chewie;
   static bool isVisible = false;
+  static final ValueNotifier<bool> pip = ValueNotifier(false);
+  static String? _sentKey;
+
+  static bool get isMuted => (controller?.value.volume ?? 1) == 0;
 
   static Future<void> enterPip() async {
+    _syncPipControls(force: true);
+    final size = controller?.value.size;
     try {
-      await platform.invokeMethod('enterPip');
+      await platform.invokeMethod('enterPip', {
+        'width': (size != null && size.width > 0) ? size.width.round() : 16,
+        'height': (size != null && size.height > 0) ? size.height.round() : 9,
+      });
     } catch (_) {}
+  }
+
+  static Future<void> togglePlay() async {
+    final c = controller;
+    if (c == null || !c.value.isInitialized) return;
+    if (c.value.isPlaying) {
+      await c.pause();
+    } else {
+      await c.play();
+    }
+  }
+
+  static Future<void> toggleMute() async {
+    final c = controller;
+    if (c == null || !c.value.isInitialized) return;
+    await c.setVolume(c.value.volume == 0 ? 1.0 : 0.0);
+  }
+
+  static Future<dynamic> _onPlatformCall(MethodCall call) async {
+    if (call.method == 'pipAction') {
+      if (call.arguments == 'mute') {
+        await toggleMute();
+      } else {
+        await togglePlay();
+      }
+    } else if (call.method == 'pipChanged') {
+      pip.value = call.arguments == true;
+    }
+  }
+
+  static void _syncPipControls({bool force = false}) {
+    final c = controller;
+    if (c == null) return;
+    final v = c.value;
+    final key = '${v.isInitialized}|${v.isPlaying}|${v.volume == 0}';
+    if (!force && key == _sentKey) return;
+    _sentKey = key;
+    platform.invokeMethod('setPipControls', {
+      'enabled': v.isInitialized,
+      'playing': v.isPlaying,
+      'showMute': true,
+      'muted': v.volume == 0,
+    }).catchError((_) {});
   }
 
   static void start(String id, Map<String, dynamic> data, String url) {
@@ -28,6 +80,8 @@ class MiniPlayer {
     currentId = id;
     currentData = data;
     controller = VideoPlayerController.networkUrl(Uri.parse(url));
+    controller!.addListener(_syncPipControls);
+    platform.setMethodCallHandler(_onPlatformCall);
     final isLive = data['isLive'] == true || data['hlsUrl'] != null;
     chewie = ChewieController(
       videoPlayerController: controller!,
@@ -43,6 +97,13 @@ class MiniPlayer {
   }
 
   static void stop() {
+    if (controller != null) {
+      controller!.removeListener(_syncPipControls);
+      platform.setMethodCallHandler(null);
+      platform.invokeMethod('setPipControls', {'enabled': false, 'playing': false}).catchError((_) {});
+    }
+    _sentKey = null;
+    pip.value = false;
     controller?.dispose();
     chewie?.dispose();
     controller = null;
@@ -81,6 +142,7 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    MiniPlayer.pip.addListener(_onPipChanged);
     chatService = ChatService();
     final url = widget.data['hlsUrl'] ?? widget.data['videoUrl'] ?? widget.data['url'] ?? widget.data['playbackUrl'];
     if (url != null && url.toString().isNotEmpty && url.toString() != 'null') {
@@ -104,6 +166,10 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
     chatCtrl.clear();
   }
 
+  void _onPipChanged() {
+    if (mounted) setState(() => inPip = MiniPlayer.pip.value);
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused && MiniPlayer.isVisible) {
@@ -117,6 +183,7 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    MiniPlayer.pip.removeListener(_onPipChanged);
     chatService.disconnect();
     chatCtrl.dispose();
     super.dispose();
@@ -152,7 +219,17 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
                 ],
               ),
         body: inPip
-            ? (MiniPlayer.chewie != null ? Chewie(controller: MiniPlayer.chewie!) : const Center(child: Text('No video')))
+            ? (MiniPlayer.controller != null
+                ? ColoredBox(
+                    color: Colors.black,
+                    child: Center(
+                      child: AspectRatio(
+                        aspectRatio: MiniPlayer.controller!.value.isInitialized ? MiniPlayer.controller!.value.aspectRatio : 16 / 9,
+                        child: VideoPlayer(MiniPlayer.controller!),
+                      ),
+                    ),
+                  )
+                : const Center(child: Text('No video')))
             : isLandscape
                 ? (MiniPlayer.chewie != null
                     ? Center(child: AspectRatio(aspectRatio: 16 / 9, child: Chewie(controller: MiniPlayer.chewie!)))

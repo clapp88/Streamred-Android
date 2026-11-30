@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:chewie/chewie.dart';
+import 'package:video_player/video_player.dart';
 import 'package:provider/provider.dart';
 import '../services/api_service.dart';
 import '../services/message_service.dart';
@@ -54,12 +54,14 @@ class _MainScreenState extends State<MainScreen> {
       body: Stack(
         children: [
           screens[index],
-          if (MiniPlayer.isVisible && MiniPlayer.chewie != null)
+          if (MiniPlayer.isVisible && MiniPlayer.controller != null)
             Positioned(
               right: 12,
               bottom: 80,
-              child: GestureDetector(
-                onTap: () {
+              child: _MiniPlayerCard(
+                controller: MiniPlayer.controller!,
+                title: MiniPlayer.currentData?['title']?.toString() ?? 'Playing',
+                onOpen: () {
                   if (MiniPlayer.currentId != null && MiniPlayer.currentData != null) {
                     Navigator.push(
                       context,
@@ -69,47 +71,7 @@ class _MainScreenState extends State<MainScreen> {
                     );
                   }
                 },
-                child: Container(
-                  width: 200,
-                  decoration: BoxDecoration(
-                    color: Colors.black,
-                    borderRadius: BorderRadius.circular(12),
-                    boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 8)],
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      AspectRatio(
-                        aspectRatio: 16 / 9,
-                        child: ClipRRect(
-                          borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
-                          child: Chewie(controller: MiniPlayer.chewie!),
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                MiniPlayer.currentData?['title'] ?? 'Playing',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 12, color: Colors.white),
-                              ),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.close, size: 18, color: Colors.white),
-                              onPressed: () {
-                                setState(() => MiniPlayer.stop());
-                              },
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                onClose: () => setState(() => MiniPlayer.stop()),
               ),
             ),
         ],
@@ -134,6 +96,104 @@ class _MainScreenState extends State<MainScreen> {
             const BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profile'),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _MiniPlayerCard extends StatelessWidget {
+  final VideoPlayerController controller;
+  final String title;
+  final VoidCallback onOpen;
+  final VoidCallback onClose;
+
+  const _MiniPlayerCard({
+    required this.controller,
+    required this.title,
+    required this.onOpen,
+    required this.onClose,
+  });
+
+  Widget _button(IconData icon, String tooltip, VoidCallback onPressed) {
+    return IconButton(
+      icon: Icon(icon, size: 20, color: Colors.white),
+      tooltip: tooltip,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+      onPressed: onPressed,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 220,
+      decoration: BoxDecoration(
+        color: Colors.black,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 8)],
+      ),
+      child: ValueListenableBuilder<VideoPlayerValue>(
+        valueListenable: controller,
+        builder: (context, v, _) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onOpen,
+                child: AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: ClipRRect(
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+                    child: ColoredBox(
+                      color: Colors.black,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          if (v.isInitialized)
+                            AspectRatio(aspectRatio: v.aspectRatio, child: VideoPlayer(controller)),
+                          if (!v.isInitialized || v.isBuffering)
+                            const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Row(
+                  children: [
+                    _button(
+                      v.isPlaying ? Icons.pause : Icons.play_arrow,
+                      v.isPlaying ? 'Pause' : 'Play',
+                      () => MiniPlayer.togglePlay(),
+                    ),
+                    _button(
+                      v.volume == 0 ? Icons.volume_off : Icons.volume_up,
+                      v.volume == 0 ? 'Unmute' : 'Mute',
+                      () => MiniPlayer.toggleMute(),
+                    ),
+                    Expanded(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: onOpen,
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12, color: Colors.white),
+                        ),
+                      ),
+                    ),
+                    _button(Icons.close, 'Close', onClose),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

@@ -20,20 +20,24 @@ import android.view.WindowInsets
 class MainActivity: FlutterActivity() {
     private val CHANNEL = "com.streamred.app/pip"
     private val ACTION_PIP_TOGGLE = "com.streamred.app.PIP_TOGGLE"
+    private val ACTION_PIP_MUTE = "com.streamred.app.PIP_MUTE"
     private var channel: MethodChannel? = null
     private var autoPip = false
     private var pipWidth = 16
     private var pipHeight = 9
     private var pipControls = false
     private var pipPlaying = false
+    private var pipShowMute = false
+    private var pipMuted = false
     private var lastNum = 16
     private var lastDen = 9
     private var receiverRegistered = false
 
     private val pipReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == ACTION_PIP_TOGGLE) {
-                channel?.invokeMethod("pipAction", "toggle")
+            when (intent?.action) {
+                ACTION_PIP_TOGGLE -> channel?.invokeMethod("pipAction", "toggle")
+                ACTION_PIP_MUTE -> channel?.invokeMethod("pipAction", "mute")
             }
         }
     }
@@ -59,6 +63,8 @@ class MainActivity: FlutterActivity() {
                 "setPipControls" -> {
                     pipControls = call.argument<Boolean>("enabled") ?: false
                     pipPlaying = call.argument<Boolean>("playing") ?: false
+                    pipShowMute = call.argument<Boolean>("showMute") ?: false
+                    pipMuted = call.argument<Boolean>("muted") ?: false
                     refreshPipParams()
                     result.success(null)
                 }
@@ -70,7 +76,10 @@ class MainActivity: FlutterActivity() {
 
     private fun registerPipReceiver() {
         if (receiverRegistered || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val filter = IntentFilter(ACTION_PIP_TOGGLE)
+        val filter = IntentFilter().apply {
+            addAction(ACTION_PIP_TOGGLE)
+            addAction(ACTION_PIP_MUTE)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(pipReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
@@ -104,7 +113,22 @@ class MainActivity: FlutterActivity() {
                 Intent(ACTION_PIP_TOGGLE).setPackage(packageName),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
-            builder.setActions(listOf(RemoteAction(icon, label, label, intent)))
+            val actions = mutableListOf(RemoteAction(icon, label, label, intent))
+            if (pipShowMute) {
+                val muteLabel = if (pipMuted) "Unmute" else "Mute"
+                val muteIcon = Icon.createWithResource(
+                    this,
+                    if (pipMuted) android.R.drawable.ic_lock_silent_mode else android.R.drawable.ic_lock_silent_mode_off
+                )
+                val muteIntent = PendingIntent.getBroadcast(
+                    this,
+                    1,
+                    Intent(ACTION_PIP_MUTE).setPackage(packageName),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                )
+                actions.add(RemoteAction(muteIcon, muteLabel, muteLabel, muteIntent))
+            }
+            builder.setActions(actions)
         }
         return builder.build()
     }
