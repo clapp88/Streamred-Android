@@ -1,7 +1,7 @@
 name: streamred_android
 description: 88 Streams mobile app
 publish_to: 'none'
-version: 1.49.1+44
+version: 1.50.0+45
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -23,6 +23,9 @@ dependencies:
   open_filex: ^4.4.0
   webview_flutter: ^4.10.0
   webview_flutter_android: ^4.0.0
+  firebase_core: ^5.2.0
+  firebase_messaging: ^17.1.0
+  flutter_local_notifications: ^23.0.4
 
 dev_dependencies:
   flutter_test:

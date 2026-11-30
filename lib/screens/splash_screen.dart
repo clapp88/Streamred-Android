@@ -4,6 +4,7 @@ import 'package:video_player/video_player.dart';
 import 'main_screen.dart';
 import 'login_screen.dart';
 import '../services/api_service.dart';
+import '../services/push_service.dart';
 import '../services/update_service.dart';
 import 'package:provider/provider.dart';
 
@@ -28,7 +29,8 @@ class _SplashScreenState extends State<SplashScreen> {
         }
       });
     _controller.addListener(() {
-      if (_controller.value.position >= _controller.value.duration && !_controller.value.isPlaying) {
+      if (_controller.value.position >= _controller.value.duration &&
+          !_controller.value.isPlaying) {
         _next();
       }
     });
@@ -48,10 +50,16 @@ class _SplashScreenState extends State<SplashScreen> {
     if (!mounted) return;
     if (agreed) {
       final api = context.read<ApiService>();
-      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => api.isLoggedIn ? const MainScreen() : const LoginScreen()));
+      Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+              builder: (_) =>
+                  api.isLoggedIn ? const MainScreen() : const LoginScreen()));
     } else {
-      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const AgeGateScreen()));
+      Navigator.pushReplacement(
+          context, MaterialPageRoute(builder: (_) => const AgeGateScreen()));
     }
+    PushService.start();
   }
 
   @override
@@ -84,7 +92,11 @@ class AgeGateScreen extends StatelessWidget {
     await prefs.setBool('age_agreed', true);
     if (!context.mounted) return;
     final api = context.read<ApiService>();
-    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => api.isLoggedIn ? const MainScreen() : const LoginScreen()));
+    Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+            builder: (_) =>
+                api.isLoggedIn ? const MainScreen() : const LoginScreen()));
   }
 
   @override
@@ -99,7 +111,8 @@ class AgeGateScreen extends StatelessWidget {
             children: [
               Image.asset('assets/logo.jpg', width: 160),
               const SizedBox(height: 40),
-              const Text('18+ Only', style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold)),
+              const Text('18+ Only',
+                  style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold)),
               const SizedBox(height: 16),
               const Text(
                 'You must be 18 years or older to use 88 Streams.\n\nBy continuing you confirm that you are 18 or older.',
@@ -111,8 +124,10 @@ class AgeGateScreen extends StatelessWidget {
                 width: double.infinity,
                 child: ElevatedButton(
                   onPressed: () => _agree(context),
-                  style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
-                  child: const Text('I am 18 or older', style: TextStyle(fontSize: 18)),
+                  style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 16)),
+                  child: const Text('I am 18 or older',
+                      style: TextStyle(fontSize: 18)),
                 ),
               ),
             ],
