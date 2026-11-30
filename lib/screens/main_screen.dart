@@ -3,6 +3,7 @@ import 'package:chewie/chewie.dart';
 import 'package:provider/provider.dart';
 import '../services/api_service.dart';
 import '../services/message_service.dart';
+import '../services/push_service.dart';
 import 'home_screen.dart';
 import 'messages_screen.dart';
 import 'search_screen.dart';
@@ -28,7 +29,9 @@ class _MainScreenState extends State<MainScreen> {
   @override
   void initState() {
     super.initState();
-    MessageService.start(context.read<ApiService>());
+    final api = context.read<ApiService>();
+    MessageService.start(api);
+    PushService.attach(api);
   }
 
   @override
