@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:chewie/chewie.dart';
+import 'package:provider/provider.dart';
+import '../services/api_service.dart';
+import '../services/message_service.dart';
 import 'home_screen.dart';
+import 'messages_screen.dart';
 import 'search_screen.dart';
 import 'profile_screen.dart';
 import 'stream_screen.dart';
@@ -14,7 +18,24 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> {
   int index = 0;
-  final screens = const [HomeScreen(), SearchScreen(), ProfileScreen()];
+  final screens = const [
+    HomeScreen(),
+    SearchScreen(),
+    MessagesScreen(),
+    ProfileScreen()
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    MessageService.start(context.read<ApiService>());
+  }
+
+  @override
+  void dispose() {
+    MessageService.stop();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -82,14 +103,26 @@ class _MainScreenState extends State<MainScreen> {
             ),
         ],
       ),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: index,
-        onTap: (i) => setState(() => index = i),
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
-          BottomNavigationBarItem(icon: Icon(Icons.search), label: 'Search'),
-          BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profile'),
-        ],
+      bottomNavigationBar: ValueListenableBuilder<int>(
+        valueListenable: MessageService.unread,
+        builder: (context, unread, _) => BottomNavigationBar(
+          type: BottomNavigationBarType.fixed,
+          currentIndex: index,
+          onTap: (i) => setState(() => index = i),
+          items: [
+            const BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
+            const BottomNavigationBarItem(icon: Icon(Icons.search), label: 'Search'),
+            BottomNavigationBarItem(
+              icon: Badge(
+                isLabelVisible: unread > 0,
+                label: Text(unread > 99 ? '99+' : '$unread'),
+                child: const Icon(Icons.mail),
+              ),
+              label: 'Messages',
+            ),
+            const BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profile'),
+          ],
+        ),
       ),
     );
   }
