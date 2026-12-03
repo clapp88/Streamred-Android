@@ -37,6 +37,15 @@ class _MessagesScreenState extends State<MessagesScreen> {
 
   Future<void> load({bool silent = false}) async {
     final api = context.read<ApiService>();
+    if (!api.isLoggedIn) {
+      if (!mounted) return;
+      setState(() {
+        threads = [];
+        error = 'Log in to read and send direct messages.';
+        loading = false;
+      });
+      return;
+    }
     if (!silent) setState(() => loading = true);
     try {
       final result = await MessageService.loadThreads(api);

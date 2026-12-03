@@ -207,27 +207,40 @@ class MessageService {
   static Future<void> _connectHub(ApiService api) async {
     final token = api.token;
     if (token == null || token.isEmpty) return;
-    try {
-      await _hub?.stop();
-      await SiteHttp.ensureAccess();
-      final cookieHeaders = MessageHeaders();
-      for (final e in SiteHttp.headers().entries) {
-        if (e.key.toLowerCase() == 'accept') continue;
-        cookieHeaders.setHeaderValue(e.key, e.value);
-      }
-      final hub = HubConnectionBuilder()
-          .withUrl(
+    Object? lastError;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        await _hub?.stop();
+        await SiteHttp.ensureAccess(force: attempt > 0);
+        final cookieHeaders = MessageHeaders();
+        for (final e in SiteHttp.hubHeaders().entries) {
+          cookieHeaders.setHeaderValue(e.key, e.value);
+        }
+        final hub = HubConnectionBuilder()
+            .withUrl(
               '${ApiService.baseUrl}/ws/messages?access_token=${Uri.encodeComponent(token)}',
-              options: HttpConnectionOptions(headers: cookieHeaders))
-          .withAutomaticReconnect(retryDelays: [0, 2000, 5000, 10000, 30000])
-          .build();
-      hub.on('MessageActivity', (_) {
-        refreshUnread(notifyScreens: true);
-      });
-      _hub = hub;
-      await hub.start();
-    } catch (e) {
-      debugPrint('Message hub unavailable, using polling: $e');
+              options: HttpConnectionOptions(
+                headers: cookieHeaders,
+                accessTokenFactory: () async => token,
+                requestTimeout: 15000,
+              ),
+            )
+            .withAutomaticReconnect(retryDelays: [0, 2000, 5000, 10000, 30000])
+            .build();
+        hub.on('MessageActivity', (_) {
+          refreshUnread(notifyScreens: true);
+        });
+        _hub = hub;
+        await hub.start();
+        lastError = null;
+        break;
+      } catch (e) {
+        lastError = e;
+        debugPrint('Message hub attempt ${attempt + 1} failed: $e');
+      }
+    }
+    if (lastError != null) {
+      debugPrint('Message hub unavailable, using polling: $lastError');
     }
   }
 

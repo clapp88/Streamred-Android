@@ -15,7 +15,7 @@ import 'api_service.dart';
 /// which is why live streams, VOD, categories and messages all looked broken.
 class SiteHttp {
   static const _prefsKey = 'basedflare_pow_cookie';
-  static const _userAgent = '88Streams-Android/1.61';
+  static const _userAgent = '88Streams-Android/1.62';
 
   static String? _cookie;
   static bool _loaded = false;
@@ -66,6 +66,23 @@ class SiteHttp {
     if (hasCookie && (host == '88streams.st' || host == 'www.88streams.st')) {
       h['Cookie'] = _cookie!;
     }
+    return h;
+  }
+
+  /// Headers for SignalR negotiate + WebSocket upgrade. Omits Accept/JSON so
+  /// the hub handshake is not treated like a REST call. [extraCookies] is
+  /// merged into the Cookie header (e.g. chat_visitor_id).
+  static Map<String, String> hubHeaders({Map<String, String>? extraCookies}) {
+    final h = <String, String>{'User-Agent': _userAgent};
+    final parts = <String>[];
+    if (hasCookie) parts.add(_cookie!);
+    if (extraCookies != null) {
+      for (final e in extraCookies.entries) {
+        if (e.key.isEmpty || e.value.isEmpty) continue;
+        parts.add('${e.key}=${Uri.encodeComponent(e.value)}');
+      }
+    }
+    if (parts.isNotEmpty) h['Cookie'] = parts.join('; ');
     return h;
   }
 

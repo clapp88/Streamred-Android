@@ -260,16 +260,23 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
 
   Future<void> _startChat() async {
     final api = context.read<ApiService>();
-    if (api.isLoggedIn && api.token != null) {
-      await chatService.connect(api.token!, widget.nanoId);
-    }
+    // Always connect so history and live messages show. Sending still needs login.
+    await chatService.connect(widget.nanoId, accessToken: api.token);
   }
 
   Future<void> sendMessage() async {
     final text = chatCtrl.text.trim();
     if (text.isEmpty) return;
-    await chatService.send(widget.nanoId, text);
-    chatCtrl.clear();
+    final api = context.read<ApiService>();
+    if (!api.isLoggedIn) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Log in to send chat messages.')),
+      );
+      return;
+    }
+    final ok = await chatService.send(widget.nanoId, text);
+    if (ok) chatCtrl.clear();
   }
 
   void _onRevision() {
@@ -435,8 +442,26 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
                             Expanded(
                               child: Consumer<ChatService>(
                                 builder: (context, chat, _) {
-                                  if (!chat.connected && chat.error != null) {
-                                    return Center(child: Text('Chat error: ${chat.error}', style: const TextStyle(color: Colors.red)));
+                                  if (chat.connecting && chat.messages.isEmpty) {
+                                    return const Center(child: CircularProgressIndicator());
+                                  }
+                                  if (!chat.connected && chat.error != null && chat.messages.isEmpty) {
+                                    return Center(
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(16),
+                                        child: Text(chat.error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.red)),
+                                      ),
+                                    );
+                                  }
+                                  if (chat.messages.isEmpty) {
+                                    return Center(
+                                      child: Text(
+                                        chat.connected
+                                            ? 'No chat messages yet.'
+                                            : 'Connecting to chat...',
+                                        style: const TextStyle(color: Colors.grey),
+                                      ),
+                                    );
                                   }
                                   return ListView.builder(
                                     reverse: true,
