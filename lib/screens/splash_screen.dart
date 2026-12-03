@@ -6,6 +6,7 @@ import 'login_screen.dart';
 import '../services/api_service.dart';
 import '../services/push_service.dart';
 import '../services/update_service.dart';
+import '../services/site_http.dart';
 import 'package:provider/provider.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -41,6 +42,11 @@ class _SplashScreenState extends State<SplashScreen> {
   Future<void> _next() async {
     if (_navigated || !mounted) return;
     _navigated = true;
+
+    // Unlock BasedFlare before the first content screens load.
+    try {
+      await SiteHttp.ensureAccess();
+    } catch (_) {}
 
     // Check for updates after splash
     await UpdateService.checkForUpdate(context);

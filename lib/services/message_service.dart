@@ -3,9 +3,11 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:signalr_netcore/ihub_protocol.dart';
 import 'package:signalr_netcore/signalr_client.dart';
 
 import 'api_service.dart';
+import 'site_http.dart';
 import '../widgets/user_avatar.dart';
 
 class DmException implements Exception {
@@ -207,9 +209,16 @@ class MessageService {
     if (token == null || token.isEmpty) return;
     try {
       await _hub?.stop();
+      await SiteHttp.ensureAccess();
+      final cookieHeaders = MessageHeaders();
+      for (final e in SiteHttp.headers().entries) {
+        if (e.key.toLowerCase() == 'accept') continue;
+        cookieHeaders.setHeaderValue(e.key, e.value);
+      }
       final hub = HubConnectionBuilder()
           .withUrl(
-              '${ApiService.baseUrl}/ws/messages?access_token=${Uri.encodeComponent(token)}')
+              '${ApiService.baseUrl}/ws/messages?access_token=${Uri.encodeComponent(token)}',
+              options: HttpConnectionOptions(headers: cookieHeaders))
           .withAutomaticReconnect(retryDelays: [0, 2000, 5000, 10000, 30000])
           .build();
       hub.on('MessageActivity', (_) {
@@ -362,15 +371,15 @@ class MessageService {
     try {
       switch (method) {
         case 'POST':
-          res = await http
+          res = await SiteHttp
               .post(uri, headers: headers, body: jsonEncode(body ?? {}))
               .timeout(const Duration(seconds: 20));
         case 'PUT':
-          res = await http
+          res = await SiteHttp
               .put(uri, headers: headers, body: body == null ? null : jsonEncode(body))
               .timeout(const Duration(seconds: 20));
         default:
-          res = await http
+          res = await SiteHttp
               .get(uri, headers: headers)
               .timeout(const Duration(seconds: 20));
       }

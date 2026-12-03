@@ -1,4 +1,6 @@
+import 'site_http.dart';
 import 'package:flutter/foundation.dart';
+import 'package:signalr_netcore/ihub_protocol.dart';
 import 'package:signalr_netcore/signalr_client.dart';
 
 class ChatService extends ChangeNotifier {
@@ -26,9 +28,15 @@ class ChatService extends ChangeNotifier {
     notifyListeners();
 
     final hubUrl = 'https://88streams.st/ws/chat?access_token=${Uri.encodeComponent(accessToken)}';
+    await SiteHttp.ensureAccess();
+    final cookieHeaders = MessageHeaders();
+    for (final e in SiteHttp.headers().entries) {
+      if (e.key.toLowerCase() == 'accept') continue;
+      cookieHeaders.setHeaderValue(e.key, e.value);
+    }
 
     connection = HubConnectionBuilder()
-        .withUrl(hubUrl)
+        .withUrl(hubUrl, options: HttpConnectionOptions(headers: cookieHeaders))
         .withAutomaticReconnect(retryDelays: [0, 2000, 5000, 10000])
         .build();
 

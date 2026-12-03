@@ -13,6 +13,7 @@ analyzer:
   exclude:
     - build/**
     - android/**
+    - packages/argon2/**
 
 linter:
   # The lint rules applied to this project can be customized in the

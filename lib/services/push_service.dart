@@ -4,8 +4,8 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:http/http.dart' as http;
 import 'api_service.dart';
+import 'site_http.dart';
 import 'notification_inbox.dart';
 
 const String pushChannelId = 'streamred_default';
@@ -86,7 +86,7 @@ class PushService {
     final key = '${api.token}|$deviceToken';
     if (_linkedKey == key) return;
     try {
-      final res = await http
+      final res = await SiteHttp
           .post(
             Uri.parse('${ApiService.baseUrl}/api/device-tokens'),
             headers: api.headers,
@@ -116,17 +116,15 @@ class PushService {
     linkStatus.value = 'Not linked to your account yet';
     if (!api.isLoggedIn || deviceToken == null || deviceToken.isEmpty) return;
     try {
-      final request = http.Request(
-          'DELETE', Uri.parse('${ApiService.baseUrl}/api/device-tokens'))
-        ..headers.addAll(api.headers)
-        ..body = jsonEncode({
+      await SiteHttp.delete(
+        Uri.parse('${ApiService.baseUrl}/api/device-tokens'),
+        headers: api.headers,
+        body: jsonEncode({
           'token': deviceToken,
           'provider': 'fcm',
           'platform': 'android',
-        });
-      await http.Client()
-          .send(request)
-          .timeout(const Duration(seconds: 8));
+        }),
+      ).timeout(const Duration(seconds: 8));
     } catch (e) {
       debugPrint('Device token removal failed: $e');
     }

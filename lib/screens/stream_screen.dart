@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
+import '../services/site_http.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
@@ -69,7 +69,7 @@ class MiniPlayer {
       return;
     }
     try {
-      final res = await http
+      final res = await SiteHttp
           .get(Uri.parse('${ApiService.baseUrl}/api/streams/$id'))
           .timeout(const Duration(seconds: 10));
       if (res.statusCode == 404) {
@@ -180,7 +180,7 @@ class MiniPlayer {
     currentData = data;
     _url = url;
     _sentKey = null;
-    controller = VideoPlayerController.networkUrl(Uri.parse(url));
+    controller = VideoPlayerController.networkUrl(Uri.parse(url), httpHeaders: SiteHttp.mediaHeaders(url));
     controller!.addListener(_syncPipControls);
     platform.setMethodCallHandler(_onPlatformCall);
     final isLive = data['isLive'] == true || data['hlsUrl'] != null;

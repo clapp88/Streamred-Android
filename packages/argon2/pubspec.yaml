@@ -1,0 +1,11 @@
+name: argon2
+description: Vendored pure Dart Argon2 (MIT) for BasedFlare proof-of-work.
+version: 1.0.1
+publish_to: none
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  hex: ^0.2.0
+  pointycastle: ^3.9.1

@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'push_service.dart';
+import 'site_http.dart';
 
 bool _filled(dynamic value) {
   final text = value?.toString() ?? '';
@@ -33,6 +33,11 @@ class ApiService extends ChangeNotifier {
   String? get token => _token;
 
   Future<void> loadToken() async {
+    await SiteHttp.init();
+    // Best-effort: unlock the BasedFlare gate before the first API calls.
+    try {
+      await SiteHttp.ensureAccess();
+    } catch (_) {}
     final prefs = await SharedPreferences.getInstance();
     _token = prefs.getString('auth_token');
     final saved = prefs.getStringList('followed') ?? [];
@@ -112,8 +117,8 @@ class ApiService extends ChangeNotifier {
       if (ref != null) {
         final uri = Uri.parse('$baseUrl/api/channels/$ref/follow');
         final res = wasFollowing
-            ? await http.delete(uri, headers: headers)
-            : await http.post(uri, headers: headers);
+            ? await SiteHttp.delete(uri, headers: headers)
+            : await SiteHttp.post(uri, headers: headers);
         ok = res.statusCode >= 200 && res.statusCode < 300;
       }
     } catch (_) {}
@@ -140,7 +145,7 @@ class ApiService extends ChangeNotifier {
 
   Future<bool> login(String username, String password) async {
     try {
-      final res = await http.post(
+      final res = await SiteHttp.post(
         Uri.parse('$baseUrl/api/auth/login'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'username': username, 'password': password}),
@@ -160,7 +165,7 @@ class ApiService extends ChangeNotifier {
   Future<void> fetchMe() async {
     if (!isLoggedIn) return;
     try {
-      final res = await http.get(Uri.parse('$baseUrl/api/auth/me'), headers: headers);
+      final res = await SiteHttp.get(Uri.parse('$baseUrl/api/auth/me'), headers: headers);
       if (res.statusCode == 200) {
         user = jsonDecode(res.body);
         notifyListeners();
@@ -170,7 +175,7 @@ class ApiService extends ChangeNotifier {
 
   Future<List> getStreams({int limit = 40}) async {
     try {
-      final res = await http.get(Uri.parse('$baseUrl/api/streams?limit=$limit'), headers: headers);
+      final res = await SiteHttp.get(Uri.parse('$baseUrl/api/streams?limit=$limit'), headers: headers);
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         return data is List ? data : (data['data'] ?? []);
@@ -181,7 +186,7 @@ class ApiService extends ChangeNotifier {
 
   Future<List> getVideos({int limit = 40}) async {
     try {
-      final res = await http.get(Uri.parse('$baseUrl/api/videos?limit=$limit'), headers: headers);
+      final res = await SiteHttp.get(Uri.parse('$baseUrl/api/videos?limit=$limit'), headers: headers);
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         return data is List ? data : (data['data'] ?? []);
@@ -192,7 +197,7 @@ class ApiService extends ChangeNotifier {
 
   static Future<Map<String, dynamic>?> fetchVideoDetail(String nanoId) async {
     try {
-      final res = await http
+      final res = await SiteHttp
           .get(Uri.parse('$baseUrl/api/videos/$nanoId'))
           .timeout(const Duration(seconds: 12));
       if (res.statusCode == 200) {
@@ -205,7 +210,7 @@ class ApiService extends ChangeNotifier {
 
   Future<Map?> getChannelByUsername(String username) async {
     try {
-      final res = await http.get(Uri.parse('$baseUrl/api/channels/@$username'), headers: headers);
+      final res = await SiteHttp.get(Uri.parse('$baseUrl/api/channels/@$username'), headers: headers);
       if (res.statusCode == 200) {
         return jsonDecode(res.body);
       }
@@ -215,7 +220,7 @@ class ApiService extends ChangeNotifier {
 
   Future<List> getChannelVideos(String channelNanoId, {int limit = 50}) async {
     try {
-      final res = await http.get(Uri.parse('$baseUrl/api/channels/$channelNanoId/videos?limit=$limit'), headers: headers);
+      final res = await SiteHttp.get(Uri.parse('$baseUrl/api/channels/$channelNanoId/videos?limit=$limit'), headers: headers);
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         return data is List ? data : (data['data'] ?? []);
@@ -226,7 +231,7 @@ class ApiService extends ChangeNotifier {
 
   Future<Map<String, dynamic>> getVideosPaged({int limit = 30, int offset = 0}) async {
     try {
-      final res = await http.get(Uri.parse('$baseUrl/api/videos?limit=$limit&offset=$offset'), headers: headers);
+      final res = await SiteHttp.get(Uri.parse('$baseUrl/api/videos?limit=$limit&offset=$offset'), headers: headers);
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         final list = data is List ? data : (data['data'] ?? []);
@@ -242,7 +247,7 @@ class ApiService extends ChangeNotifier {
 
   Future<List> getChannels({int limit = 100}) async {
     try {
-      final res = await http.get(Uri.parse('$baseUrl/api/channels?limit=$limit'), headers: headers);
+      final res = await SiteHttp.get(Uri.parse('$baseUrl/api/channels?limit=$limit'), headers: headers);
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         return data is List ? data : (data['data'] ?? []);
@@ -253,7 +258,7 @@ class ApiService extends ChangeNotifier {
 
   Future<List> getCategories() async {
     try {
-      final res = await http.get(Uri.parse('$baseUrl/api/categories'), headers: headers);
+      final res = await SiteHttp.get(Uri.parse('$baseUrl/api/categories'), headers: headers);
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         return data is List ? data : (data['data'] ?? []);
@@ -273,7 +278,7 @@ class ApiService extends ChangeNotifier {
   Future<Map<String, dynamic>> getCategoryContentPaged(String idOrName, {int limit = 30, int offset = 0}) async {
     try {
       final encoded = Uri.encodeComponent(idOrName);
-      final res = await http.get(
+      final res = await SiteHttp.get(
         Uri.parse('$baseUrl/api/videos?category=$encoded&limit=$limit&offset=$offset'),
         headers: headers,
       );
@@ -293,7 +298,7 @@ class ApiService extends ChangeNotifier {
   Future<void> syncFollows() async {
     if (!isLoggedIn) return;
     try {
-      final res = await http
+      final res = await SiteHttp
           .get(Uri.parse('$baseUrl/api/channels?limit=2000'), headers: headers)
           .timeout(const Duration(seconds: 30));
       if (res.statusCode != 200) return;
@@ -318,7 +323,7 @@ class ApiService extends ChangeNotifier {
 
   Future<List> getShorts({int limit = 80}) async {
     try {
-      final res = await http.get(Uri.parse('$baseUrl/api/shorts?limit=$limit'), headers: headers);
+      final res = await SiteHttp.get(Uri.parse('$baseUrl/api/shorts?limit=$limit'), headers: headers);
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         return data is List ? data : (data['data'] ?? []);
@@ -333,7 +338,7 @@ class ApiService extends ChangeNotifier {
       if (cursor != null && cursor.isNotEmpty) {
         url += '&cursor=${Uri.encodeComponent(cursor)}';
       }
-      final res = await http.get(Uri.parse(url), headers: headers);
+      final res = await SiteHttp.get(Uri.parse(url), headers: headers);
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         final list = data is List ? data : (data['data'] ?? []);
@@ -349,7 +354,7 @@ class ApiService extends ChangeNotifier {
 
   Future<Map> search(String query) async {
     try {
-      final res = await http.get(Uri.parse('$baseUrl/api/search?q=${Uri.encodeComponent(query)}&limit=40'), headers: headers);
+      final res = await SiteHttp.get(Uri.parse('$baseUrl/api/search?q=${Uri.encodeComponent(query)}&limit=40'), headers: headers);
       if (res.statusCode == 200) return jsonDecode(res.body);
     } catch (_) {}
     return {};
@@ -357,7 +362,7 @@ class ApiService extends ChangeNotifier {
 
   Future<List> getChat(String id) async {
     try {
-      final res = await http.get(Uri.parse('$baseUrl/api/streams/$id/chat?limit=80'), headers: headers);
+      final res = await SiteHttp.get(Uri.parse('$baseUrl/api/streams/$id/chat?limit=80'), headers: headers);
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         if (data is List) return data;
@@ -370,7 +375,7 @@ class ApiService extends ChangeNotifier {
   Future<bool> sendChat(String id, String message) async {
     if (!isLoggedIn) return false;
     try {
-      final res = await http.post(
+      final res = await SiteHttp.post(
         Uri.parse('$baseUrl/api/streams/$id/chat'),
         headers: headers,
         body: jsonEncode({'message': message}),

@@ -11,6 +11,7 @@ import 'shorts_viewer.dart';
 import 'channel_screen.dart';
 import 'stream_screen.dart';
 import '../widgets/user_avatar.dart';
+import '../services/site_http.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -361,6 +362,7 @@ class _HeroCard extends StatelessWidget {
                       aspectRatio: 16 / 9,
                       child: CachedNetworkImage(
                         imageUrl: thumbUrl,
+                        httpHeaders: SiteHttp.mediaHeaders(thumbUrl),
                         fit: BoxFit.cover,
                         placeholder: (_, __) => Container(color: Colors.grey[900]),
                         errorWidget: (_, __, ___) => Container(color: Colors.grey[900], child: const Icon(Icons.image, size: 40)),
@@ -463,6 +465,7 @@ class _SmallCard extends StatelessWidget {
                         aspectRatio: isShort ? 9 / 16 : 16 / 9,
                         child: CachedNetworkImage(
                           imageUrl: thumbUrl,
+                        httpHeaders: SiteHttp.mediaHeaders(thumbUrl),
                           fit: BoxFit.cover,
                           placeholder: (_, __) => Container(color: Colors.grey[900]),
                           errorWidget: (_, __, ___) => Container(color: Colors.grey[900], child: const Icon(Icons.image, size: 40)),

@@ -1,13 +1,23 @@
-# 88 Streams Android v1.37
+# 88 Streams Android
 
-## Change
-- Simpler dedicated player for category videos
-- Forced play/pause button and seek bar
-- Uses the video’s real aspect ratio
-- Allows landscape rotation
+Official Android app for [88streams.st](https://88streams.st).
 
-## Build
+## Run locally
+
 ```bash
 flutter pub get
-flutter build apk --release
+flutter run
 ```
+
+## Release build
+
+```bash
+flutter build apk --release --target-platform android-arm64 --split-per-abi
+```
+
+Pushing to `main` also runs GitHub Actions, which publishes the arm64 APK as a GitHub Release and bumps the in-app update prompt via `version.json`.
+
+## Notes
+
+- The website sits behind BasedFlare bot protection. The app solves that proof-of-work on startup and attaches the `_basedflare_pow` cookie to API, image, and same-host media requests.
+- Live HLS playback uses `hls*.88streams.st`, which is not behind that gate.

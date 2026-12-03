@@ -5,6 +5,7 @@ import '../services/api_service.dart';
 import 'vod_player_screen.dart';
 import '../widgets/user_avatar.dart';
 import '../widgets/follow_action.dart';
+import '../services/site_http.dart';
 
 class ChannelScreen extends StatefulWidget {
   final String name;
@@ -122,6 +123,7 @@ class _ChannelScreenState extends State<ChannelScreen> {
                                             borderRadius: BorderRadius.circular(4),
                                             child: CachedNetworkImage(
                                               imageUrl: thumbUrl,
+                                                                    httpHeaders: SiteHttp.mediaHeaders(thumbUrl),
                                               width: 90,
                                               height: 50,
                                               fit: BoxFit.cover,

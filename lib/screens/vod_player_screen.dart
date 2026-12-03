@@ -8,6 +8,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import '../services/api_service.dart';
 import 'embed_controls.dart';
+import '../services/site_http.dart';
 
 class VodPlayerScreen extends StatefulWidget {
   final Map<String, dynamic> data;
@@ -196,7 +197,7 @@ class _VodPlayerScreenState extends State<VodPlayerScreen>
         ? url.toString()
         : 'https://88streams.st$url';
     _fullUrl = full;
-    final c = VideoPlayerController.networkUrl(Uri.parse(full));
+    final c = VideoPlayerController.networkUrl(Uri.parse(full), httpHeaders: SiteHttp.mediaHeaders(full));
     controller = c;
     try {
       await c.initialize();

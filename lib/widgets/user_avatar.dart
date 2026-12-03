@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import '../services/site_http.dart';
 
 class UserAvatar extends StatelessWidget {
   final String? url;
@@ -59,6 +60,7 @@ class UserAvatar extends StatelessWidget {
     return ClipOval(
       child: CachedNetworkImage(
         imageUrl: resolved,
+        httpHeaders: SiteHttp.mediaHeaders(resolved),
         width: radius * 2,
         height: radius * 2,
         fit: BoxFit.cover,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import 'package:chewie/chewie.dart';
 import '../widgets/user_avatar.dart';
+import '../services/site_http.dart';
 
 class ShortsViewer extends StatefulWidget {
   final List shorts;
@@ -34,7 +35,7 @@ class _ShortsViewerState extends State<ShortsViewer> {
     if (url == null) return;
     final fullUrl = url.toString().startsWith('http') ? url.toString() : 'https://88streams.st$url';
 
-    final controller = VideoPlayerController.networkUrl(Uri.parse(fullUrl));
+    final controller = VideoPlayerController.networkUrl(Uri.parse(fullUrl), httpHeaders: SiteHttp.mediaHeaders(fullUrl));
     controllers[index] = controller;
     await controller.initialize();
     if (!mounted) return;

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../services/api_service.dart';
 import 'vod_player_screen.dart';
+import '../services/site_http.dart';
 
 class CategoriesScreen extends StatefulWidget {
   const CategoriesScreen({super.key});
@@ -166,6 +167,7 @@ class _CategoryBrowseScreenState extends State<CategoryBrowseScreen> {
                                   aspectRatio: 16 / 9,
                                   child: CachedNetworkImage(
                                     imageUrl: thumbUrl,
+                                                httpHeaders: SiteHttp.mediaHeaders(thumbUrl),
                                     fit: BoxFit.cover,
                                     placeholder: (_, __) => Container(color: Colors.grey[900]),
                                     errorWidget: (_, __, ___) => Container(color: Colors.grey[900], child: const Icon(Icons.image)),
