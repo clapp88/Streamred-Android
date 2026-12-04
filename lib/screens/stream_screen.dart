@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../services/site_http.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 import 'package:chewie/chewie.dart';
 import '../services/api_service.dart';
@@ -279,6 +280,13 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
     if (ok) chatCtrl.clear();
   }
 
+  Future<void> openDonateSite() async {
+    final uri = Uri.parse('https://88streams.st/');
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+  }
+
   void _onRevision() {
     if (mounted) setState(() {});
   }
@@ -421,7 +429,15 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
                                     return const SizedBox.shrink();
                                   },
                                 ),
-                                OutlinedButton(onPressed: () => followChannel(context, api, channel), child: Text(following ? 'Following' : 'Follow')),
+                                OutlinedButton(
+                                  onPressed: openDonateSite,
+                                  child: const Text('Donate'),
+                                ),
+                                const SizedBox(width: 8),
+                                OutlinedButton(
+                                  onPressed: () => followChannel(context, api, channel),
+                                  child: Text(following ? 'Following' : 'Follow'),
+                                ),
                               ],
                             ),
                           ),
