@@ -3,10 +3,9 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:signalr_netcore/ihub_protocol.dart';
-import 'package:signalr_netcore/signalr_client.dart';
 
 import 'api_service.dart';
+import 'signalr_json_hub.dart';
 import 'site_http.dart';
 import '../widgets/user_avatar.dart';
 
@@ -182,7 +181,7 @@ class MessageService {
 
   static ApiService? _api;
   static Timer? _timer;
-  static HubConnection? _hub;
+  static SignalRJsonHub? _hub;
 
   static void start(ApiService api) {
     _api = api;
@@ -212,26 +211,12 @@ class MessageService {
       try {
         await _hub?.stop();
         await SiteHttp.ensureAccess(force: attempt > 0);
-        final cookieHeaders = MessageHeaders();
-        for (final e in SiteHttp.hubHeaders().entries) {
-          cookieHeaders.setHeaderValue(e.key, e.value);
-        }
-        final hub = HubConnectionBuilder()
-            .withUrl(
-              '${ApiService.baseUrl}/ws/messages?access_token=${Uri.encodeComponent(token)}',
-              options: HttpConnectionOptions(
-                headers: cookieHeaders,
-                accessTokenFactory: () async => token,
-                requestTimeout: 15000,
-              ),
-            )
-            .withAutomaticReconnect(retryDelays: [0, 2000, 5000, 10000, 30000])
-            .build();
+        final hub = SignalRJsonHub(hubPath: '/ws/messages');
         hub.on('MessageActivity', (_) {
           refreshUnread(notifyScreens: true);
         });
         _hub = hub;
-        await hub.start();
+        await hub.start(accessToken: token);
         lastError = null;
         break;
       } catch (e) {

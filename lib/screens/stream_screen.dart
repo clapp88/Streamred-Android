@@ -449,7 +449,29 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
                                     return Center(
                                       child: Padding(
                                         padding: const EdgeInsets.all(16),
-                                        child: Text(chat.error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.red)),
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              chat.error!,
+                                              textAlign: TextAlign.center,
+                                              style: const TextStyle(color: Colors.red),
+                                            ),
+                                            if (chat.errorDetail != null && chat.errorDetail!.isNotEmpty) ...[
+                                              const SizedBox(height: 8),
+                                              Text(
+                                                chat.errorDetail!,
+                                                textAlign: TextAlign.center,
+                                                style: const TextStyle(color: Colors.orangeAccent, fontSize: 11),
+                                              ),
+                                            ],
+                                            const SizedBox(height: 12),
+                                            OutlinedButton(
+                                              onPressed: chat.connecting ? null : () => chat.retry(),
+                                              child: const Text('Retry'),
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     );
                                   }

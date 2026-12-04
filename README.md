@@ -21,3 +21,5 @@ Pushing to `main` also runs GitHub Actions, which publishes the arm64 APK as a G
 
 - The website sits behind BasedFlare bot protection. The app solves that proof-of-work on startup and attaches the `_basedflare_pow` cookie to API, image, and same-host media requests.
 - Live HLS playback uses `hls*.88streams.st`, which is not behind that gate.
+- Live chat and DMs use a custom SignalR JSON transport over `dart:io` with the BasedFlare cookie (the stock `signalr_netcore` HTTP client could not negotiate through the bot check).
+

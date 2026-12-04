@@ -15,7 +15,7 @@ import 'api_service.dart';
 /// which is why live streams, VOD, categories and messages all looked broken.
 class SiteHttp {
   static const _prefsKey = 'basedflare_pow_cookie';
-  static const _userAgent = '88Streams-Android/1.62';
+  static const _userAgent = '88Streams-Android/1.63';
 
   static String? _cookie;
   static bool _loaded = false;

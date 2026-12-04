@@ -1,17 +1,18 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:signalr_netcore/ihub_protocol.dart';
-import 'package:signalr_netcore/signalr_client.dart';
 
+import 'signalr_json_hub.dart';
 import 'site_http.dart';
 
 class ChatService extends ChangeNotifier {
-  HubConnection? connection;
+  SignalRJsonHub? connection;
   List<Map<String, dynamic>> messages = [];
   final Set<String> _seen = {};
   bool connected = false;
   bool connecting = false;
   String? error;
+  /// Temporary detail for debugging BasedFlare / SignalR failures in UI.
+  String? errorDetail;
   int viewerCount = 0;
   String ticker = '';
   String? _streamId;
@@ -26,6 +27,7 @@ class ChatService extends ChangeNotifier {
   Future<void> connect(String streamNanoId, {String? accessToken}) async {
     await disconnect();
     error = null;
+    errorDetail = null;
     connected = false;
     connecting = true;
     _streamId = streamNanoId;
@@ -38,86 +40,58 @@ class ChatService extends ChangeNotifier {
       ..addAll(messages.map((m) => m['key']?.toString() ?? '').where((k) => k.isNotEmpty));
     notifyListeners();
 
-    Object? lastError;
-    for (var attempt = 0; attempt < 2; attempt++) {
-      try {
-        await SiteHttp.ensureAccess(force: attempt > 0);
-        await _startHub(streamNanoId, accessToken);
-        lastError = null;
-        break;
-      } catch (e) {
-        lastError = e;
-        debugPrint('Chat connect attempt ${attempt + 1} failed: $e');
-        await disconnect();
-      }
-    }
-
-    connecting = false;
-    if (lastError != null) {
-      error = 'Could not connect to chat. Pull to refresh or reopen the stream.';
+    try {
+      await SiteHttp.ensureAccess();
+      await _startHub(streamNanoId, accessToken);
+      connecting = false;
+      error = null;
+      errorDetail = null;
+      connected = true;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Chat connect failed: $e');
+      await disconnect();
+      connecting = false;
+      error =
+          'Could not connect to chat. Pull to refresh or reopen the stream.';
+      errorDetail = e.toString();
       connected = false;
       notifyListeners();
-      return;
     }
-    error = null;
-    connected = true;
-    notifyListeners();
+  }
+
+  Future<void> retry() async {
+    final id = _streamId;
+    if (id == null) return;
+    await connect(id, accessToken: _accessToken);
   }
 
   Future<void> _startHub(String streamNanoId, String? accessToken) async {
     final visitor = await _visitorId();
-    final hubUrl = accessToken != null && accessToken.isNotEmpty
-        ? 'https://88streams.st/ws/chat?access_token=${Uri.encodeComponent(accessToken)}'
-        : 'https://88streams.st/ws/chat';
+    final hub = SignalRJsonHub(hubPath: '/ws/chat');
 
-    final cookieHeaders = MessageHeaders();
-    for (final e in SiteHttp.hubHeaders(extraCookies: {
-      'chat_visitor_id': visitor,
-    }).entries) {
-      cookieHeaders.setHeaderValue(e.key, e.value);
-    }
-
-    connection = HubConnectionBuilder()
-        .withUrl(
-          hubUrl,
-          options: HttpConnectionOptions(
-            headers: cookieHeaders,
-            accessTokenFactory: accessToken != null && accessToken.isNotEmpty
-                ? () async => accessToken
-                : null,
-            // Negotiate must succeed; default 2s is tight on mobile.
-            requestTimeout: 15000,
-          ),
-        )
-        .withAutomaticReconnect(retryDelays: [0, 2000, 5000, 10000])
-        .build();
-
-    connection!.on('ReceiveMessage', (args) => _handlePayload(args, streamNanoId));
-    connection!.on('receiveMessage', (args) => _handlePayload(args, streamNanoId));
-    connection!.on('ChatHistory', (args) => _handleHistory(args, streamNanoId));
-    connection!.on('chatHistory', (args) => _handleHistory(args, streamNanoId));
-
-    connection!.on('ViewerCountUpdated', (args) {
+    hub.on('ReceiveMessage', (args) => _handlePayload(args, streamNanoId));
+    hub.on('ChatHistory', (args) => _handleHistory(args, streamNanoId));
+    hub.on('ViewerCountUpdated', (args) {
       if (args != null && args.isNotEmpty) {
         final v = args[0];
         viewerCount = v is num ? v.toInt() : int.tryParse('$v') ?? viewerCount;
         notifyListeners();
       }
     });
-
-    connection!.on('TickerUpdated', (args) {
+    hub.on('TickerUpdated', (args) {
       if (args != null && args.isNotEmpty) {
         final data = args[0];
         if (data is Map) {
-          ticker = (data['message'] ?? data['tickerMessage'])?.toString() ?? '';
+          ticker =
+              (data['message'] ?? data['tickerMessage'])?.toString() ?? '';
         } else if (data != null) {
           ticker = data.toString();
         }
         notifyListeners();
       }
     });
-
-    connection!.on('RoomInfo', (args) {
+    hub.on('RoomInfo', (args) {
       if (args != null && args.isNotEmpty) {
         final info = args[0];
         if (info is Map) {
@@ -128,8 +102,7 @@ class ChatService extends ChangeNotifier {
         notifyListeners();
       }
     });
-
-    connection!.on('Error', (args) {
+    hub.on('Error', (args) {
       if (args != null && args.isNotEmpty) {
         final data = args[0];
         if (data is Map) {
@@ -141,21 +114,12 @@ class ChatService extends ChangeNotifier {
       }
     });
 
-    connection!.onreconnected(({connectionId}) async {
-      final id = _streamId;
-      if (id == null) return;
-      try {
-        await connection?.invoke('JoinChat', args: [id]);
-        connected = true;
-        error = null;
-        notifyListeners();
-      } catch (e) {
-        debugPrint('Chat rejoin failed: $e');
-      }
-    });
-
-    await connection!.start();
-    await connection!.invoke('JoinChat', args: [streamNanoId]);
+    connection = hub;
+    await hub.start(
+      accessToken: accessToken,
+      extraCookies: {'chat_visitor_id': visitor},
+    );
+    await hub.invoke('JoinChat', args: [streamNanoId]);
   }
 
   static Future<String> _visitorId() async {
@@ -193,7 +157,8 @@ class ChatService extends ChangeNotifier {
     if (raw is List) {
       for (final item in raw) {
         if (item is Map) {
-          _addMessage(Map<String, dynamic>.from(item), streamNanoId, notify: false);
+          _addMessage(Map<String, dynamic>.from(item), streamNanoId,
+              notify: false);
         }
       }
       _cache[streamNanoId] = List<Map<String, dynamic>>.from(messages);
@@ -205,11 +170,13 @@ class ChatService extends ChangeNotifier {
     }
   }
 
-  void _addMessage(Map<String, dynamic> msg, String streamNanoId, {bool notify = true}) {
+  void _addMessage(Map<String, dynamic> msg, String streamNanoId,
+      {bool notify = true}) {
     if (msg.isEmpty) return;
 
     final username =
-        (msg['displayName'] ?? msg['username'] ?? msg['user'] ?? 'User').toString();
+        (msg['displayName'] ?? msg['username'] ?? msg['user'] ?? 'User')
+            .toString();
     final content = (msg['content'] ?? msg['message'] ?? '').toString();
     if (content.isEmpty && msg['stickerUrl'] == null) return;
     final id = (msg['id'] ?? msg['messageId'] ?? '').toString();
@@ -226,16 +193,19 @@ class ChatService extends ChangeNotifier {
     final rawTs = msg['timestamp'];
     if (rawTs is String) ts = DateTime.tryParse(rawTs)?.toLocal();
     if (rawTs is num) {
-      ts = DateTime.fromMillisecondsSinceEpoch(rawTs.toInt(), isUtc: true).toLocal();
+      ts = DateTime.fromMillisecondsSinceEpoch(rawTs.toInt(), isUtc: true)
+          .toLocal();
     }
 
     final entry = {
       'key': key,
       'username': username,
-      'content': content.isNotEmpty ? content : (sticker != null ? '[sticker]' : ''),
+      'content':
+          content.isNotEmpty ? content : (sticker != null ? '[sticker]' : ''),
       'isBroadcaster': msg['isBroadcaster'] == true,
       'isModerator': msg['isModerator'] == true,
-      'isVip': msg['isVip'] == true || msg['vip'] == true || msg['isVIP'] == true,
+      'isVip':
+          msg['isVip'] == true || msg['vip'] == true || msg['isVIP'] == true,
       'timestamp': (ts ?? DateTime.now()).millisecondsSinceEpoch,
     };
 
@@ -250,25 +220,31 @@ class ChatService extends ChangeNotifier {
     if (text.isEmpty) return false;
     if (_accessToken == null || _accessToken!.isEmpty) {
       error = 'Log in to send chat messages.';
+      errorDetail = null;
       notifyListeners();
       return false;
     }
-    if (connection == null || !connected) {
+    final hub = connection;
+    if (hub == null || !connected || !hub.isConnected) {
       error = 'Chat is not connected yet.';
+      errorDetail = null;
       notifyListeners();
       return false;
     }
     try {
-      await connection!.invoke('SendMessage', args: [streamNanoId, text]);
+      await hub.invoke('SendMessage', args: [streamNanoId, text]);
       error = null;
+      errorDetail = null;
       notifyListeners();
       return true;
     } catch (e) {
       final msg = e.toString();
       if (msg.contains('NOT_AUTHENTICATED')) {
         error = 'Log in to send chat messages.';
+        errorDetail = null;
       } else {
         error = 'Could not send message.';
+        errorDetail = msg;
       }
       notifyListeners();
       return false;
