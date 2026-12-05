@@ -242,6 +242,7 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
   bool inPip = false;
   bool chatOverlay = false;
   final chatCtrl = TextEditingController();
+  final chatFocus = FocusNode();
   late ChatService chatService;
 
   @override
@@ -250,6 +251,7 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
     WidgetsBinding.instance.addObserver(this);
     MiniPlayer.pip.addListener(_onPipChanged);
     MiniPlayer.revision.addListener(_onRevision);
+    chatFocus.addListener(_onChatFocusChanged);
     chatService = ChatService();
     final url = widget.data['hlsUrl'] ?? widget.data['videoUrl'] ?? widget.data['url'] ?? widget.data['playbackUrl'];
     if (url != null && url.toString().isNotEmpty && url.toString() != 'null') {
@@ -257,6 +259,10 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
       MiniPlayer.start(widget.nanoId, widget.data, full);
     }
     _startChat();
+  }
+
+  void _onChatFocusChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _startChat() async {
@@ -310,6 +316,8 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
     WidgetsBinding.instance.removeObserver(this);
     MiniPlayer.pip.removeListener(_onPipChanged);
     MiniPlayer.revision.removeListener(_onRevision);
+    chatFocus.removeListener(_onChatFocusChanged);
+    chatFocus.dispose();
     chatService.disconnect();
     chatCtrl.dispose();
     super.dispose();
@@ -322,13 +330,18 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
     final following = api.isFollowing(channel);
     final isLandscape = MediaQuery.of(context).orientation == Orientation.landscape;
 
+    final title = (widget.data['title'] ?? 'Watch').toString();
+    final typing = chatFocus.hasFocus;
+    final bottomPad = MediaQuery.paddingOf(context).bottom + 8;
+
     return ChangeNotifierProvider.value(
       value: chatService,
       child: Scaffold(
+        resizeToAvoidBottomInset: true,
         appBar: (inPip || isLandscape)
             ? null
             : AppBar(
-                title: Text(widget.data['title'] ?? 'Watch', maxLines: 1, overflow: TextOverflow.ellipsis),
+                title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
                 actions: [
                   IconButton(
                     icon: Icon(chatOverlay ? Icons.chat : Icons.chat_bubble_outline),
@@ -385,23 +398,44 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
                       Column(
                         children: [
                           if (MiniPlayer.chewie != null)
-                            AspectRatio(aspectRatio: 16 / 9, child: Chewie(controller: MiniPlayer.chewie!))
+                            typing
+                                ? SizedBox(
+                                    height: 120,
+                                    width: double.infinity,
+                                    child: ColoredBox(
+                                      color: Colors.black,
+                                      child: Chewie(controller: MiniPlayer.chewie!),
+                                    ),
+                                  )
+                                : AspectRatio(
+                                    aspectRatio: 16 / 9,
+                                    child: Chewie(controller: MiniPlayer.chewie!),
+                                  )
                           else
-                            Container(height: 220, color: Colors.black, alignment: Alignment.center, child: const Text('No playback URL', style: TextStyle(color: Colors.white70))),
+                            Container(
+                              height: typing ? 80 : 220,
+                              color: Colors.black,
+                              alignment: Alignment.center,
+                              child: const Text('No playback URL',
+                                  style: TextStyle(color: Colors.white70)),
+                            ),
                           ValueListenableBuilder<bool>(
                             valueListenable: MiniPlayer.ended,
                             builder: (_, isEnded, __) => isEnded
                                 ? Container(
                                     width: double.infinity,
                                     color: Colors.grey[900],
-                                    padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
-                                    child: const Text('This stream has ended.',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(color: Colors.white70)),
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 8, horizontal: 12),
+                                    child: const Text(
+                                      'This stream has ended.',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(color: Colors.white70),
+                                    ),
                                   )
                                 : const SizedBox.shrink(),
                           ),
-                          if (MiniPlayer.controller != null)
+                          if (MiniPlayer.controller != null && !typing)
                             LiveControlsBar(
                               controller: MiniPlayer.controller!,
                               isLive: MiniPlayer.isLiveStream,
@@ -409,34 +443,82 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
                               onGoLive: MiniPlayer.goLive,
                             ),
                           Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                            child: Row(
+                            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                GestureDetector(
-                                  onTap: () {},
-                                  child: UserAvatar.fromMap(widget.data, name: channel, radius: 18),
+                                Row(
+                                  children: [
+                                    UserAvatar.fromMap(
+                                      widget.data,
+                                      name: channel,
+                                      radius: 18,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            channel.isEmpty ? 'Streamer' : channel,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                          Text(
+                                            title,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                              color: Colors.grey,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Consumer<ChatService>(
+                                      builder: (context, chat, _) {
+                                        if (chat.viewerCount <= 0) {
+                                          return const SizedBox.shrink();
+                                        }
+                                        return Padding(
+                                          padding: const EdgeInsets.only(left: 8),
+                                          child: Text(
+                                            '${chat.viewerCount} viewers',
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              color: Colors.grey,
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ],
                                 ),
-                                const SizedBox(width: 10),
-                                Expanded(child: Text(channel, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500))),
-                                Consumer<ChatService>(
-                                  builder: (context, chat, _) {
-                                    if (chat.viewerCount > 0) {
-                                      return Padding(
-                                        padding: const EdgeInsets.only(right: 8),
-                                        child: Text('${chat.viewerCount} viewers', style: const TextStyle(fontSize: 13, color: Colors.grey)),
-                                      );
-                                    }
-                                    return const SizedBox.shrink();
-                                  },
-                                ),
-                                OutlinedButton(
-                                  onPressed: openDonateSite,
-                                  child: const Text('Donate'),
-                                ),
-                                const SizedBox(width: 8),
-                                OutlinedButton(
-                                  onPressed: () => followChannel(context, api, channel),
-                                  child: Text(following ? 'Following' : 'Follow'),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: OutlinedButton(
+                                        onPressed: openDonateSite,
+                                        child: const Text('Donate'),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: OutlinedButton(
+                                        onPressed: () => followChannel(
+                                            context, api, channel),
+                                        child: Text(
+                                            following ? 'Following' : 'Follow'),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
@@ -446,9 +528,11 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
                               if (chat.ticker.isNotEmpty) {
                                 return Container(
                                   width: double.infinity,
-                                  color: Colors.purple.withOpacity(0.2),
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                  child: Text(chat.ticker, style: const TextStyle(fontSize: 13)),
+                                  color: Colors.purple.withValues(alpha: 0.2),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 6),
+                                  child: Text(chat.ticker,
+                                      style: const TextStyle(fontSize: 13)),
                                 );
                               }
                               return const SizedBox.shrink();
@@ -458,10 +542,14 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
                             Expanded(
                               child: Consumer<ChatService>(
                                 builder: (context, chat, _) {
-                                  if (chat.connecting && chat.messages.isEmpty) {
-                                    return const Center(child: CircularProgressIndicator());
+                                  if (chat.connecting &&
+                                      chat.messages.isEmpty) {
+                                    return const Center(
+                                        child: CircularProgressIndicator());
                                   }
-                                  if (!chat.connected && chat.error != null && chat.messages.isEmpty) {
+                                  if (!chat.connected &&
+                                      chat.error != null &&
+                                      chat.messages.isEmpty) {
                                     return Center(
                                       child: Padding(
                                         padding: const EdgeInsets.all(16),
@@ -471,19 +559,27 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
                                             Text(
                                               chat.error!,
                                               textAlign: TextAlign.center,
-                                              style: const TextStyle(color: Colors.red),
+                                              style: const TextStyle(
+                                                  color: Colors.red),
                                             ),
-                                            if (chat.errorDetail != null && chat.errorDetail!.isNotEmpty) ...[
+                                            if (chat.errorDetail != null &&
+                                                chat.errorDetail!
+                                                    .isNotEmpty) ...[
                                               const SizedBox(height: 8),
                                               Text(
                                                 chat.errorDetail!,
                                                 textAlign: TextAlign.center,
-                                                style: const TextStyle(color: Colors.orangeAccent, fontSize: 11),
+                                                style: const TextStyle(
+                                                  color: Colors.orangeAccent,
+                                                  fontSize: 11,
+                                                ),
                                               ),
                                             ],
                                             const SizedBox(height: 12),
                                             OutlinedButton(
-                                              onPressed: chat.connecting ? null : () => chat.retry(),
+                                              onPressed: chat.connecting
+                                                  ? null
+                                                  : () => chat.retry(),
                                               child: const Text('Retry'),
                                             ),
                                           ],
@@ -497,45 +593,86 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
                                         chat.connected
                                             ? 'No chat messages yet.'
                                             : 'Connecting to chat...',
-                                        style: const TextStyle(color: Colors.grey),
+                                        style: const TextStyle(
+                                            color: Colors.grey),
                                       ),
                                     );
                                   }
                                   return ListView.builder(
                                     reverse: true,
+                                    keyboardDismissBehavior:
+                                        ScrollViewKeyboardDismissBehavior
+                                            .onDrag,
                                     itemCount: chat.messages.length,
                                     itemBuilder: (_, i) {
-                                      final m = chat.messages[chat.messages.length - 1 - i];
-                                      final isBroadcaster = m['isBroadcaster'] == true;
-                                      final isModerator = m['isModerator'] == true;
-                                      final isVip = m['isVip'] == true || m['vip'] == true;
+                                      final m = chat.messages[
+                                          chat.messages.length - 1 - i];
+                                      final isBroadcaster =
+                                          m['isBroadcaster'] == true;
+                                      final isModerator =
+                                          m['isModerator'] == true;
+                                      final isVip = m['isVip'] == true ||
+                                          m['vip'] == true;
                                       Color nameColor = Colors.white;
-                                      if (isBroadcaster) nameColor = Colors.red;
-                                      else if (isModerator) nameColor = Colors.green;
-                                      else if (isVip) nameColor = Colors.purple;
+                                      if (isBroadcaster) {
+                                        nameColor = Colors.red;
+                                      } else if (isModerator) {
+                                        nameColor = Colors.green;
+                                      } else if (isVip) {
+                                        nameColor = Colors.purple;
+                                      }
 
                                       return ListTile(
                                         dense: true,
                                         title: Row(
                                           children: [
-                                            if (isBroadcaster) const Padding(padding: EdgeInsets.only(right: 4), child: Icon(Icons.circle, color: Colors.red, size: 12)),
-                                            if (isModerator) Padding(
-                                              padding: const EdgeInsets.only(right: 4),
-                                              child: Image.asset('assets/mod_badge.png', width: 16, height: 16),
-                                            ),
-                                            if (isVip) Padding(
-                                              padding: const EdgeInsets.only(right: 4),
-                                              child: Image.asset('assets/vip_badge.png', width: 16, height: 16),
-                                            ),
+                                            if (isBroadcaster)
+                                              const Padding(
+                                                padding:
+                                                    EdgeInsets.only(right: 4),
+                                                child: Icon(Icons.circle,
+                                                    color: Colors.red,
+                                                    size: 12),
+                                              ),
+                                            if (isModerator)
+                                              Padding(
+                                                padding: const EdgeInsets.only(
+                                                    right: 4),
+                                                child: Image.asset(
+                                                  'assets/mod_badge.png',
+                                                  width: 16,
+                                                  height: 16,
+                                                ),
+                                              ),
+                                            if (isVip)
+                                              Padding(
+                                                padding: const EdgeInsets.only(
+                                                    right: 4),
+                                                child: Image.asset(
+                                                  'assets/vip_badge.png',
+                                                  width: 16,
+                                                  height: 16,
+                                                ),
+                                              ),
                                             Flexible(
                                               child: Text(
                                                 m['username'] ?? '',
-                                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: nameColor),
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 13,
+                                                  color: nameColor,
+                                                ),
                                                 overflow: TextOverflow.ellipsis,
                                               ),
                                             ),
                                             const SizedBox(width: 6),
-                                            Text(_relativeTime(m['timestamp'] as int?), style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                                            Text(
+                                              _relativeTime(
+                                                  m['timestamp'] as int?),
+                                              style: const TextStyle(
+                                                  fontSize: 10,
+                                                  color: Colors.grey),
+                                            ),
                                           ],
                                         ),
                                         subtitle: Text(m['content'] ?? ''),
@@ -547,11 +684,26 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
                             ),
                           if (!chatOverlay)
                             Padding(
-                              padding: EdgeInsets.fromLTRB(8, 8, 8, MediaQuery.of(context).padding.bottom + 48),
+                              padding: EdgeInsets.fromLTRB(8, 8, 8, bottomPad),
                               child: Row(
                                 children: [
-                                  Expanded(child: TextField(controller: chatCtrl, decoration: const InputDecoration(hintText: 'Send a message...', border: OutlineInputBorder(), isDense: true))),
-                                  IconButton(icon: const Icon(Icons.send), onPressed: sendMessage),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: chatCtrl,
+                                      focusNode: chatFocus,
+                                      textInputAction: TextInputAction.send,
+                                      onSubmitted: (_) => sendMessage(),
+                                      decoration: const InputDecoration(
+                                        hintText: 'Send a message...',
+                                        border: OutlineInputBorder(),
+                                        isDense: true,
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(Icons.send),
+                                    onPressed: sendMessage,
+                                  ),
                                 ],
                               ),
                             ),
@@ -562,7 +714,8 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
                           left: 0,
                           right: 0,
                           bottom: 0,
-                          height: MediaQuery.of(context).size.height * 0.4,
+                          height: MediaQuery.sizeOf(context).height *
+                              (typing ? 0.55 : 0.4),
                           child: Container(
                             color: Colors.black87,
                             child: Column(
@@ -572,14 +725,21 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
                                     builder: (context, chat, _) {
                                       return ListView.builder(
                                         reverse: true,
+                                        keyboardDismissBehavior:
+                                            ScrollViewKeyboardDismissBehavior
+                                                .onDrag,
                                         itemCount: chat.messages.length,
                                         itemBuilder: (_, i) {
-                                          final m = chat.messages[chat.messages.length - 1 - i];
+                                          final m = chat.messages[
+                                              chat.messages.length - 1 - i];
                                           return Padding(
-                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 8, vertical: 2),
                                             child: Text(
                                               '${m['username']}: ${m['content']} (${_relativeTime(m['timestamp'] as int?)})',
-                                              style: const TextStyle(color: Colors.white, fontSize: 13),
+                                              style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 13),
                                             ),
                                           );
                                         },
@@ -588,11 +748,33 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
                                   ),
                                 ),
                                 Padding(
-                                  padding: const EdgeInsets.all(8),
+                                  padding: EdgeInsets.fromLTRB(
+                                      8, 8, 8, bottomPad),
                                   child: Row(
                                     children: [
-                                      Expanded(child: TextField(controller: chatCtrl, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(hintText: 'Send a message...', hintStyle: TextStyle(color: Colors.white54), border: OutlineInputBorder(), isDense: true))),
-                                      IconButton(icon: const Icon(Icons.send, color: Colors.white), onPressed: sendMessage),
+                                      Expanded(
+                                        child: TextField(
+                                          controller: chatCtrl,
+                                          focusNode: chatFocus,
+                                          style: const TextStyle(
+                                              color: Colors.white),
+                                          textInputAction:
+                                              TextInputAction.send,
+                                          onSubmitted: (_) => sendMessage(),
+                                          decoration: const InputDecoration(
+                                            hintText: 'Send a message...',
+                                            hintStyle: TextStyle(
+                                                color: Colors.white54),
+                                            border: OutlineInputBorder(),
+                                            isDense: true,
+                                          ),
+                                        ),
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(Icons.send,
+                                            color: Colors.white),
+                                        onPressed: sendMessage,
+                                      ),
                                     ],
                                   ),
                                 ),
