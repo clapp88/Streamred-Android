@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'push_service.dart';
@@ -67,6 +69,7 @@ class ApiService extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('auth_token');
     await prefs.remove('followed');
+    await SiteHttp.clearSessionCookies();
     notifyListeners();
   }
 
@@ -145,20 +148,51 @@ class ApiService extends ChangeNotifier {
 
   Future<bool> login(String username, String password) async {
     try {
-      final res = await SiteHttp.post(
-        Uri.parse('$baseUrl/api/auth/login'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'username': username, 'password': password}),
-      );
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        final token = data['token'] ?? data['access_token'] ?? data['jwt'] ?? data['accessToken'] ?? data['bearer'];
-        if (token != null && token.toString().isNotEmpty) {
-          await saveToken(token.toString());
-          return true;
-        }
+      await SiteHttp.ensureAccess();
+      // Use dart:io so we can read each Set-Cookie line. The website login
+      // establishes a cookie session that `/ws/chat` requires for SendMessage;
+      // the JWT alone is not enough on that hub.
+      final client = HttpClient();
+      try {
+        final req = await client.postUrl(Uri.parse('$baseUrl/api/auth/login'));
+        req.followRedirects = false;
+        final headers = SiteHttp.headers({
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        });
+        headers.forEach(req.headers.set);
+        req.write(jsonEncode({'username': username, 'password': password}));
+        final res = await req.close().timeout(const Duration(seconds: 25));
+        final setCookies = res.headers['set-cookie'] ?? const <String>[];
+        await SiteHttp.ingestSetCookieHeaders(setCookies);
+        final body = await res.transform(utf8.decoder).join();
+        if (res.statusCode != 200) return false;
+        final data = jsonDecode(body);
+        if (data is! Map) return false;
+        final token = data['token'] ??
+            data['access_token'] ??
+            data['jwt'] ??
+            data['accessToken'] ??
+            data['bearer'];
+        if (token == null || token.toString().isEmpty) return false;
+        await saveToken(token.toString());
+        // Confirm the cookie session stuck (same check the website does).
+        try {
+          final me = await SiteHttp.get(
+            Uri.parse('$baseUrl/api/auth/me'),
+            headers: {'Accept': 'application/json'},
+          );
+          if (me.statusCode == 200) {
+            await SiteHttp.ingestHttpResponseCookies(me);
+          }
+        } catch (_) {}
+        return true;
+      } finally {
+        client.close(force: true);
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('Login failed: $e');
+    }
     return false;
   }
 

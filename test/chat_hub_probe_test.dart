@@ -32,6 +32,7 @@ void main() {
 
     String? roomStream;
     int historyCount = -1;
+    Map<String, dynamic>? sendError;
     final hub = SignalRJsonHub(hubPath: '/ws/chat');
     hub.on('RoomInfo', (args) {
       final info = args != null && args.isNotEmpty ? args[0] : null;
@@ -42,6 +43,10 @@ void main() {
     hub.on('ChatHistory', (args) {
       final raw = args != null && args.isNotEmpty ? args[0] : null;
       if (raw is List) historyCount = raw.length;
+    });
+    hub.on('Error', (args) {
+      final raw = args != null && args.isNotEmpty ? args[0] : null;
+      if (raw is Map) sendError = Map<String, dynamic>.from(raw);
     });
 
     await hub.start(extraCookies: {'chat_visitor_id': 'v_probe_test'});
@@ -57,6 +62,17 @@ void main() {
     expect(roomStream, nanoId);
     expect(historyCount >= 0, isTrue,
         reason: 'expected ChatHistory (even if empty)');
+
+    // Anonymous SendMessage completes the invoke, then pushes Error.
+    // The app must treat that Error as a failed send (not clear the input).
+    await hub.invoke('SendMessage', args: [nanoId, 'probe should not post']);
+    final errDeadline = DateTime.now().add(const Duration(seconds: 2));
+    while (DateTime.now().isBefore(errDeadline) && sendError == null) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    expect(sendError, isNotNull,
+        reason: 'anonymous SendMessage should emit hub Error');
+    expect(sendError!['code']?.toString(), 'NOT_AUTHENTICATED');
 
     await hub.stop();
   }, timeout: const Timeout(Duration(minutes: 2)));

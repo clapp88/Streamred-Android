@@ -142,7 +142,10 @@ class SignalRJsonHub {
       try {
         final req = await client.postUrl(uri);
         req.followRedirects = false;
-        final headers = SiteHttp.hubHeaders(extraCookies: extraCookies);
+        final headers = SiteHttp.hubHeaders(
+          extraCookies: extraCookies,
+          accessToken: accessToken,
+        );
         if (userAgent != null) headers['User-Agent'] = userAgent!;
         headers.forEach(req.headers.set);
         return await req.close().timeout(const Duration(seconds: 20));
@@ -193,7 +196,10 @@ class SignalRJsonHub {
     final uri = Uri.parse('${ApiService.baseUrl}$hubPath')
         .replace(scheme: 'wss', queryParameters: query);
 
-    final headers = SiteHttp.hubHeaders(extraCookies: extraCookies);
+    final headers = SiteHttp.hubHeaders(
+      extraCookies: extraCookies,
+      accessToken: accessToken,
+    );
     if (userAgent != null) headers['User-Agent'] = userAgent!;
 
     try {

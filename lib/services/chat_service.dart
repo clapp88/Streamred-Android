@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -17,6 +19,11 @@ class ChatService extends ChangeNotifier {
   String ticker = '';
   String? _streamId;
   String? _accessToken;
+  /// Completes when a hub `Error` arrives during an in-flight SendMessage.
+  /// The server often finishes the invoke successfully and then pushes
+  /// `NOT_AUTHENTICATED` as a separate event — without this gate the input
+  /// clears even though nothing was broadcast.
+  Completer<Map<String, dynamic>?>? _sendErrorGate;
 
   // Keeps messages per stream while the app is running
   static final Map<String, List<Map<String, dynamic>>> _cache = {};
@@ -105,10 +112,16 @@ class ChatService extends ChangeNotifier {
     hub.on('Error', (args) {
       if (args != null && args.isNotEmpty) {
         final data = args[0];
+        Map<String, dynamic>? map;
         if (data is Map) {
-          error = (data['message'] ?? data['code'])?.toString() ?? 'Chat error';
+          map = Map<String, dynamic>.from(data);
+          error = (map['message'] ?? map['code'])?.toString() ?? 'Chat error';
         } else {
           error = data?.toString();
+        }
+        final gate = _sendErrorGate;
+        if (gate != null && !gate.isCompleted) {
+          gate.complete(map ?? {'message': error});
         }
         notifyListeners();
       }
@@ -231,8 +244,30 @@ class ChatService extends ChangeNotifier {
       notifyListeners();
       return false;
     }
+    final gate = Completer<Map<String, dynamic>?>();
+    _sendErrorGate = gate;
     try {
       await hub.invoke('SendMessage', args: [streamNanoId, text]);
+      // Hub completes the invoke even when it rejects auth via Error event.
+      final hubError = await gate.future.timeout(
+        const Duration(milliseconds: 500),
+        onTimeout: () => null,
+      );
+      if (hubError != null) {
+        final code = hubError['code']?.toString() ?? '';
+        final msg = hubError['message']?.toString() ?? '';
+        if (code.contains('NOT_AUTHENTICATED') ||
+            msg.toLowerCase().contains('logged in')) {
+          error = 'Log in to send chat messages.';
+          errorDetail =
+              'Chat session expired. Log out and log in again, then retry.';
+        } else {
+          error = msg.isNotEmpty ? msg : 'Could not send message.';
+          errorDetail = code.isNotEmpty ? code : null;
+        }
+        notifyListeners();
+        return false;
+      }
       error = null;
       errorDetail = null;
       notifyListeners();
@@ -241,13 +276,16 @@ class ChatService extends ChangeNotifier {
       final msg = e.toString();
       if (msg.contains('NOT_AUTHENTICATED')) {
         error = 'Log in to send chat messages.';
-        errorDetail = null;
+        errorDetail =
+            'Chat session expired. Log out and log in again, then retry.';
       } else {
         error = 'Could not send message.';
         errorDetail = msg;
       }
       notifyListeners();
       return false;
+    } finally {
+      if (identical(_sendErrorGate, gate)) _sendErrorGate = null;
     }
   }
 

@@ -283,7 +283,18 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
       return;
     }
     final ok = await chatService.send(widget.nanoId, text);
-    if (ok) chatCtrl.clear();
+    if (!mounted) return;
+    if (ok) {
+      chatCtrl.clear();
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            chatService.error ?? 'Could not send message.',
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> openDonateSite() async {
