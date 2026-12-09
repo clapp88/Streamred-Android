@@ -135,16 +135,8 @@ class MiniPlayer {
 
   static Future<dynamic> _onPlatformCall(MethodCall call) async {
     if (call.method == 'pipAction') {
-      switch (call.arguments) {
-        case 'mute':
-          await toggleMute();
-        case 'rewind':
-          await rewind();
-        case 'live':
-          await goLive();
-        default:
-          await togglePlay();
-      }
+      // Pop-out window only exposes play/pause; system chrome has close + expand.
+      await togglePlay();
     } else if (call.method == 'pipChanged') {
       pip.value = call.arguments == true;
     }
@@ -154,19 +146,12 @@ class MiniPlayer {
     final c = controller;
     if (c == null) return;
     final v = c.value;
-    final live = isLiveStream;
-    final behind = live && isBehindLive(v);
-    final key = '${v.isInitialized}|${v.isPlaying}|${v.volume == 0}|$behind';
+    final key = '${v.isInitialized}|${v.isPlaying}';
     if (!force && key == _sentKey) return;
     _sentKey = key;
     platform.invokeMethod('setPipControls', {
       'enabled': v.isInitialized,
       'playing': v.isPlaying,
-      'showMute': true,
-      'muted': v.volume == 0,
-      'showRewind': true,
-      'rewindSeconds': kRewindSeconds,
-      'showLive': behind,
     }).catchError((_) {});
   }
 
