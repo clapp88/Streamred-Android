@@ -106,6 +106,10 @@ class _VodPlayerScreenState extends State<VodPlayerScreen>
     } catch (_) {}
   }
 
+  static const _chromeMobileUa =
+      'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) '
+      'Chrome/120.0.0.0 Mobile Safari/537.36';
+
   String? _extractEmbedSrc(String html) {
     final match =
         RegExp(r'''src\s*=\s*["']([^"']+)["']''', caseSensitive: false)
@@ -121,87 +125,228 @@ class _VodPlayerScreenState extends State<VodPlayerScreen>
     return s.replaceAllMapped(RegExp(r'([^:/])/{2,}'), (m) => '${m.group(1)}/');
   }
 
+  bool _isYouTubeHost(String url) {
+    final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
+    return host.contains('youtube.com') ||
+        host.contains('youtu.be') ||
+        host.contains('youtube-nocookie.com');
+  }
+
+  List<String> _playbackCandidates(Map<String, dynamic> data) {
+    final seen = <String>{};
+    final out = <String>[];
+    void add(dynamic raw) {
+      if (raw == null) return;
+      final s = raw.toString().trim();
+      if (s.isEmpty || s == 'null') return;
+      final full = s.startsWith('http') ? s : 'https://88streams.st$s';
+      if (seen.add(full)) out.add(full);
+    }
+
+    // Prefer progressive file, then HLS mirrors (same order the site uses for
+    // uploaded VODs). Dedupes if fields repeat.
+    add(data['videoUrl']);
+    add(data['url']);
+    add(data['playbackUrl']);
+    add(data['hlsUrl']);
+    return out;
+  }
+
   Future<void> _init() async {
-    Map<String, dynamic> data = widget.data;
+    await SiteHttp.ensureAccess();
+    if (!mounted) return;
+
+    Map<String, dynamic> data = Map<String, dynamic>.from(widget.data);
     final nano = data['nanoId']?.toString();
-    final looksEmbedded = data['videoType']?.toString() == '2' ||
-        (data['inlineEmbedHtml']?.toString().isNotEmpty ?? false);
-    if (looksEmbedded && nano != null && nano.isNotEmpty) {
-      // List endpoints can return embed markup that belongs to a different
-      // video, so the single-video endpoint is the source of truth.
+    // List cards are often incomplete or stale — always prefer detail.
+    if (nano != null && nano.isNotEmpty) {
       final detail = await ApiService.fetchVideoDetail(nano);
       if (!mounted) return;
-      if (detail == null) {
-        setState(() => failed = true);
-        return;
+      if (detail != null) {
+        data = detail;
       }
-      data = detail;
     }
 
     final embedHtml = data['inlineEmbedHtml']?.toString();
     if (embedHtml != null && embedHtml.isNotEmpty) {
       final src = _extractEmbedSrc(embedHtml);
       if (src != null && src.isNotEmpty) {
+        final embedUrl = _normalizeEmbedSrc(src);
+        _embedUrl = embedUrl;
+        // YouTube blocks most in-app WebViews ("Video unavailable"). Open the
+        // site video page externally so playback matches the website.
+        if (_isYouTubeHost(embedUrl)) {
+          await _openInBrowser();
+          if (mounted) {
+            setState(() => failed = true);
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'YouTube videos open in your browser — they can’t play inside the app.',
+                ),
+              ),
+            );
+          }
+          return;
+        }
         isEmbed = true;
-        _embedUrl = _normalizeEmbedSrc(src);
-        await _initWebView();
+        // Prefer the site’s own video page (known-good player + cookies) over
+        // a bare third-party embed URL, which often fails in Android WebView.
+        if (nano != null && nano.isNotEmpty) {
+          await _initSitePlayerWebView(nano);
+        } else {
+          await _initEmbedWebView(embedUrl);
+        }
         return;
       }
     }
 
-    final url = data['videoUrl'] ??
-        data['url'] ??
-        data['hlsUrl'] ??
-        data['playbackUrl'];
-    if (url == null || url.toString().isEmpty || url.toString() == 'null') {
-      setState(() => failed = true);
-      return;
-    }
-    final full = url.toString().startsWith('http')
-        ? url.toString()
-        : 'https://88streams.st$url';
-    _fullUrl = full;
-    final c = VideoPlayerController.networkUrl(Uri.parse(full), httpHeaders: SiteHttp.mediaHeaders(full));
-    controller = c;
-    try {
-      await c.initialize();
-    } catch (_) {
+    final candidates = _playbackCandidates(data);
+    if (candidates.isEmpty) {
+      if (nano != null && nano.isNotEmpty) {
+        // Last resort: site player page (covers odd payloads with no file URL).
+        isEmbed = true;
+        await _initSitePlayerWebView(nano);
+        return;
+      }
       if (mounted) setState(() => failed = true);
       return;
     }
-    if (!mounted) return;
-    c.addListener(_onTick);
-    setState(() => initialized = true);
-    c.play();
-    _scheduleHide();
-  }
 
-  Future<void> _initWebView() async {
-    late final PlatformWebViewControllerCreationParams params;
-    if (WebViewPlatform.instance is AndroidWebViewPlatform) {
-      params = const PlatformWebViewControllerCreationParams();
-    } else {
-      params = const PlatformWebViewControllerCreationParams();
+    Object? lastError;
+    for (final full in candidates) {
+      _fullUrl = full;
+      final c = VideoPlayerController.networkUrl(
+        Uri.parse(full),
+        httpHeaders: SiteHttp.mediaHeaders(full),
+      );
+      try {
+        await c.initialize();
+        if (!mounted) {
+          await c.dispose();
+          return;
+        }
+        await controller?.dispose();
+        controller = c;
+        c.addListener(_onTick);
+        setState(() {
+          failed = false;
+          initialized = true;
+          isEmbed = false;
+        });
+        c.play();
+        _scheduleHide();
+        return;
+      } catch (e) {
+        lastError = e;
+        await c.dispose();
+      }
     }
 
-    final controller = WebViewController.fromPlatformCreationParams(params)
+    // Native player couldn’t open any URL — refresh BasedFlare once, then fall
+    // back to the website player inside a WebView (same path users say works).
+    debugPrint('VOD native play failed: $lastError');
+    try {
+      await SiteHttp.ensureAccess(force: true);
+      if (_fullUrl != null) {
+        final c = VideoPlayerController.networkUrl(
+          Uri.parse(_fullUrl!),
+          httpHeaders: SiteHttp.mediaHeaders(_fullUrl!),
+        );
+        await c.initialize();
+        if (!mounted) {
+          await c.dispose();
+          return;
+        }
+        controller = c;
+        c.addListener(_onTick);
+        setState(() {
+          failed = false;
+          initialized = true;
+        });
+        c.play();
+        _scheduleHide();
+        return;
+      }
+    } catch (_) {}
+
+    if (nano != null && nano.isNotEmpty) {
+      isEmbed = true;
+      await _initSitePlayerWebView(nano);
+      return;
+    }
+    if (mounted) setState(() => failed = true);
+  }
+
+  Future<void> _injectSiteCookies() async {
+    await SiteHttp.init();
+    final jar = WebViewCookieManager();
+    final pow = SiteHttp.basedFlareCookieValue;
+    if (pow != null && pow.isNotEmpty) {
+      await jar.setCookie(
+        WebViewCookie(
+          name: '_basedflare_pow',
+          value: pow,
+          domain: '88streams.st',
+          path: '/',
+        ),
+      );
+    }
+    for (final e in SiteHttp.sessionCookieMap.entries) {
+      await jar.setCookie(
+        WebViewCookie(
+          name: e.key,
+          value: e.value,
+          domain: '88streams.st',
+          path: '/',
+        ),
+      );
+    }
+  }
+
+  Future<void> _initSitePlayerWebView(String nanoId) async {
+    await _injectSiteCookies();
+    final page = widget.data['isShort'] == true
+        ? 'https://88streams.st/shorts/$nanoId'
+        : 'https://88streams.st/video/$nanoId';
+    _embedUrl = page;
+    await _configureAndLoadWebView(page);
+  }
+
+  Future<void> _initEmbedWebView(String embedUrl) async {
+    await _configureAndLoadWebView(embedUrl);
+  }
+
+  Future<void> _configureAndLoadWebView(String url) async {
+    final controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setUserAgent(_chromeMobileUa)
       ..setNavigationDelegate(
         NavigationDelegate(
           onPageFinished: (_) {
             if (mounted) setState(() => initialized = true);
           },
+          onWebResourceError: (err) {
+            debugPrint('VOD WebView error: ${err.description}');
+            if (mounted && !initialized) setState(() => failed = true);
+          },
         ),
-      )
-      ..loadRequest(Uri.parse(_embedUrl!));
+      );
 
     if (controller.platform is AndroidWebViewController) {
-      (controller.platform as AndroidWebViewController)
-          .setMediaPlaybackRequiresUserGesture(false);
+      final android = controller.platform as AndroidWebViewController;
+      android.setMediaPlaybackRequiresUserGesture(false);
     }
 
+    await controller.loadRequest(Uri.parse(url));
     webController = controller;
-    if (mounted) setState(() => initialized = true);
+    if (mounted) {
+      setState(() {
+        isEmbed = true;
+        initialized = true;
+        failed = false;
+      });
+    }
   }
 
   Future<void> _retry() async {
@@ -523,13 +668,13 @@ class _VodPlayerScreenState extends State<VodPlayerScreen>
                         color: Colors.white70, size: 64),
                     const SizedBox(height: 16),
                     const Text(
-                      'This video could not be loaded',
+                      'This video could not be loaded in the app',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: Colors.white70, fontSize: 18),
                     ),
                     const SizedBox(height: 8),
                     const Text(
-                      'The server may be having trouble delivering this file. Try again, or check it on the website.',
+                      'Some videos (especially YouTube embeds) only play in a browser. Try again, or open it on the website.',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: Colors.white54, fontSize: 14),
                     ),

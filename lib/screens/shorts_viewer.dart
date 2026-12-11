@@ -35,13 +35,34 @@ class _ShortsViewerState extends State<ShortsViewer> {
     if (url == null) return;
     final fullUrl = url.toString().startsWith('http') ? url.toString() : 'https://88streams.st$url';
 
+    await SiteHttp.ensureAccess();
     final controller = VideoPlayerController.networkUrl(Uri.parse(fullUrl), httpHeaders: SiteHttp.mediaHeaders(fullUrl));
     controllers[index] = controller;
-    await controller.initialize();
+    try {
+      await controller.initialize();
+    } catch (_) {
+      controllers.remove(index);
+      await controller.dispose();
+      try {
+        await SiteHttp.ensureAccess(force: true);
+        final retry = VideoPlayerController.networkUrl(
+          Uri.parse(fullUrl),
+          httpHeaders: SiteHttp.mediaHeaders(fullUrl),
+        );
+        controllers[index] = retry;
+        await retry.initialize();
+      } catch (_) {
+        controllers.remove(index);
+        return;
+      }
+    }
     if (!mounted) return;
 
+    final active = controllers[index];
+    if (active == null) return;
+
     final chewie = ChewieController(
-      videoPlayerController: controller,
+      videoPlayerController: active,
       autoPlay: false,
       looping: true,
       showControls: false,
@@ -49,7 +70,7 @@ class _ShortsViewerState extends State<ShortsViewer> {
     chewies[index] = chewie;
     setState(() {});
     if (index == currentIndex) {
-      controller.play();
+      active.play();
     }
   }
 

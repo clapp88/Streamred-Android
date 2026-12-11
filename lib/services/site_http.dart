@@ -33,6 +33,19 @@ class SiteHttp {
   /// True when we have persisted login/session cookies for the chat hub.
   static bool get hasSessionCookies => _sessionCookies.isNotEmpty;
 
+  /// Raw `_basedflare_pow` value (no `name=` prefix), for WebView cookie jars.
+  static String? get basedFlareCookieValue {
+    final raw = _cookie;
+    if (raw == null || raw.isEmpty) return null;
+    final eq = raw.indexOf('=');
+    if (eq <= 0) return raw;
+    return raw.substring(eq + 1);
+  }
+
+  /// Snapshot of auth/session cookies for injecting into a WebView.
+  static Map<String, String> get sessionCookieMap =>
+      Map<String, String>.unmodifiable(_sessionCookies);
+
   static Future<void> init() async {
     if (_loaded) return;
     final prefs = await SharedPreferences.getInstance();
